@@ -28,6 +28,10 @@
 - [x] Sürüm öncesi düzeltme turu (2026-09-19): döndürülmüş önizleme, yazıcı/iş hatalarının arayüzde gösterimi, kalıcı "Basıldı" durumu, yatay fotoğrafta klavye kadrajı, geçici dosyaların RAM'de birikmesi, DNP USB kimliği.
 - [x] Yazdırma katmanı platform arka uçlarına ayrıldı (`electron/print/`, 2026-09-19) — Windows desteğinin 1. adımı.
 
+- [x] Kablosuz kamera (2026-12-21): bağımlılıksız FTP sunucusu, kamera kaynaklı etkinlik, bağlantı penceresi ve üst çubuk
+  durumu, kameradan baskı (yeniden gönderilen / her kare / kapalı), bitirirken sakla/sil. Birim (13) + uçtan uca (15) test.
+  Gerçek Sony kamerayla saha testi bekliyor (`planKamera.md` 4. adım).
+
 ## Yapılacaklar (Sonraki İyileştirmeler)
 
 - [x] Windows yazdırma arka ucu yazıldı (`electron/print/windows.ts` + `windows.ps1`, 2026-09-19); protokol ve PrintTicket yardımcıları Linux'ta `pwsh` ile test edildi.

@@ -12,6 +12,9 @@ import { Filmstrip } from './components/Filmstrip';
 import { PrinterSidebar } from './components/PrinterSidebar';
 import { QueueDrawer } from './components/QueueDrawer';
 import { SettingsModal } from './components/SettingsModal';
+import { CameraModal } from './components/CameraModal';
+import { CameraStatusChip } from './components/CameraStatusChip';
+import type { CameraStatus } from './utils/camera';
 import { PendingPrintBar, type PendingPrint } from './components/PendingPrintBar';
 import { LoadProgressBar, type LoadProgress } from './components/LoadProgressBar';
 import { WelcomeScreen, type WelcomeMessage } from './components/WelcomeScreen';
@@ -21,6 +24,8 @@ import { useEventRecorder, useEventSync } from './hooks/useEventPersistence';
 import {
   photoKey,
   type ArchivedEvent,
+  type CameraAutoPrint,
+  type EventEndOptions,
   type CurrentEvent,
   type EventRecord,
   type EventStartInput,
@@ -36,6 +41,9 @@ const clampPrintDelay = (value: number) =>
 // Bulunamayan etkinlik klasörü (çıkarılmış kart) bu aralıkla yeniden yoklanır
 const MISSING_FOLDER_POLL_MS = 3000;
 
+// Kameradan gelen baskı isteği en az bu kadar bekler (fotoğrafçı masada değilken yanlış kareyi durdurabilsin)
+const CAMERA_PRINT_DELAY_SEC = 5;
+
 const errorText = (err: unknown) =>
   // Electron, ana süreç hatasını "Error invoking remote method '…': Error: mesaj" olarak sarar
   (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
@@ -50,7 +58,11 @@ export const App: React.FC = () => {
 
   // Etkinlik: 'loading' yalnızca açılışta kayıt okunana dek
   const [appMode, setAppMode] = useState<'loading' | 'welcome' | 'event'>('loading');
-  const [openedEvent, setOpenedEvent] = useState<{ id: string; name: string } | null>(null);
+  const [openedEvent, setOpenedEvent] = useState<{ id: string; name: string; isCamera: boolean } | null>(null);
+  // Kablosuz kamera
+  const [cameraStatus, setCameraStatus] = useState<CameraStatus | null>(null);
+  const [cameraAutoPrint, setCameraAutoPrint] = useState<CameraAutoPrint>('resent');
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isEventReady, setIsEventReady] = useState(false);
   const [missingFolder, setMissingFolder] = useState<string | null>(null);
   const [eventInfo, setEventInfo] = useState<string | null>(null);
@@ -322,9 +334,8 @@ export const App: React.FC = () => {
   }, [printers, selectedPrinter, isTogglingQueue]);
 
   // Yardımcı: dosyaları listeye ekler; etkinlikte kayıtlı kadraj, renk ve baskı bilgisi geri giydirilir
-  const addFilesToPhotos = useCallback(
-    (newFiles: FileItem[], position: 'start' | 'end' = 'end') => {
-      const newPhotos: PhotoItem[] = newFiles.map((file) => {
+  const toPhotoItem = useCallback(
+    (file: FileItem): PhotoItem => {
         const saved = getPhotoState(file);
         const printCount = saved.printCount ?? 0;
         return {
@@ -341,7 +352,13 @@ export const App: React.FC = () => {
           height: file.height || 4000,
           isLandscape: file.isLandscape ?? ((file.width || 6000) >= (file.height || 4000)),
         };
-      });
+    },
+    [getPhotoState]
+  );
+
+  const addFilesToPhotos = useCallback(
+    (newFiles: FileItem[], position: 'start' | 'end' = 'end') => {
+      const newPhotos = newFiles.map(toPhotoItem);
 
       setPhotos((prev) => {
         // Listede zaten olan fotoğrafın nesnesi korunur, yalnızca yeniler eklenir
@@ -354,7 +371,7 @@ export const App: React.FC = () => {
         return position === 'start' ? [...added, ...prev] : [...prev, ...added];
       });
     },
-    [getPhotoState]
+    [toPhotoItem]
   );
 
   // Etkinliğin klasörünü izle: sonradan düşen fotoğraflar listenin sonuna eklenir (seçim ve kuyruk bozulmaz)
@@ -740,46 +757,54 @@ export const App: React.FC = () => {
     [selectedPrinter, printerCapabilities, recordPrintedCount]
   );
 
-  const handlePrint = useCallback(() => {
-    if (!currentPhoto) return;
-    const isRotated90 = currentPhoto.userRotation === 90 || currentPhoto.userRotation === 270;
-    const effectiveIsLandscape = isRotated90 ? !currentPhoto.isLandscape : (currentPhoto.isLandscape ?? true);
-    setLastPrintStatus(null);
-    const job: PrintJob = {
+  // Fotoğrafı iptal süresiyle (Esc) kuyruğa hazırlar; ayarlar bu anda işe sabitlenir
+  const schedulePrint = useCallback(
+    (photo: PhotoItem, jobCopies: number, delaySec: number, fromCamera = false) => {
+      const isRotated90 = photo.userRotation === 90 || photo.userRotation === 270;
+      const effectiveIsLandscape = isRotated90 ? !photo.isLandscape : (photo.isLandscape ?? true);
+      setLastPrintStatus(null);
+      const job: PrintJob = {
         id: `job_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        photoName: currentPhoto.name,
-        photoPath: currentPhoto.path,
-        photoKey: photoKey(currentPhoto),
-        copies,
+        photoName: photo.name,
+        photoPath: photo.path,
+        photoKey: photoKey(photo),
+        copies: jobCopies,
         finish: printerSettings.finishValue || finish,
         mediaSize: printerSettings.mediaSize,
         timestamp: Date.now(),
         status: 'printing',
-        cropOffsetX: currentPhoto.cropOffsetX || 0,
-        cropOffsetY: currentPhoto.cropOffsetY || 0,
-        userRotation: currentPhoto.userRotation || 0,
-        fitMode: currentFitMode,
+        cropOffsetX: photo.cropOffsetX || 0,
+        cropOffsetY: photo.cropOffsetY || 0,
+        userRotation: photo.userRotation || 0,
+        fitMode: getFitMode(photo),
         // Nötr ayar hiç saklanmaz: eski davranışla bit düzeyinde aynı baskı
-        adjust: isNeutralAdjust(currentPhoto.adjust) ? undefined : { ...currentPhoto.adjust! },
-    };
+        adjust: isNeutralAdjust(photo.adjust) ? undefined : { ...photo.adjust! },
+      };
 
-    if (printDelaySec <= 0) {
-      enqueuePrint(job, effectiveIsLandscape, false);
-      return;
-    }
-    // Aynı kare zaten iptal süresindeyse ikinci kez bekletme/basma
-    if (pendingPrintsRef.current.some((p) => p.photoPath === currentPhoto.path)) return;
+      if (delaySec <= 0) {
+        enqueuePrint(job, effectiveIsLandscape, false);
+        return true;
+      }
+      // Aynı kare zaten iptal süresindeyse ikinci kez bekletme/basma
+      if (pendingPrintsRef.current.some((p) => p.photoPath === photo.path)) return false;
 
-    // İş (ayarlar, yazıcı, kâğıt dahil) basıldığı anda sabitlendi; süre dolunca olduğu gibi kuyruğa girer
-    const delayMs = printDelaySec * 1000;
-    updatePending((prev) => [...prev, { id: job.id, photoPath: currentPhoto.path, photoName: currentPhoto.name, delayMs }]);
-    const timer = setTimeout(() => {
-      pendingTimersRef.current.delete(job.id);
-      updatePending((prev) => prev.filter((p) => p.id !== job.id));
-      enqueuePrint(job, effectiveIsLandscape, false);
-    }, delayMs);
-    pendingTimersRef.current.set(job.id, timer);
-  }, [currentPhoto, currentFitMode, copies, finish, printerSettings, enqueuePrint, printDelaySec, updatePending]);
+      // İş (ayarlar, yazıcı, kâğıt dahil) basıldığı anda sabitlendi; süre dolunca olduğu gibi kuyruğa girer
+      const delayMs = delaySec * 1000;
+      updatePending((prev) => [...prev, { id: job.id, photoPath: photo.path, photoName: photo.name, delayMs, fromCamera }]);
+      const timer = setTimeout(() => {
+        pendingTimersRef.current.delete(job.id);
+        updatePending((prev) => prev.filter((p) => p.id !== job.id));
+        enqueuePrint(job, effectiveIsLandscape, false);
+      }, delayMs);
+      pendingTimersRef.current.set(job.id, timer);
+      return true;
+    },
+    [finish, printerSettings, enqueuePrint, updatePending]
+  );
+
+  const handlePrint = useCallback(() => {
+    if (currentPhoto) schedulePrint(currentPhoto, copies, printDelaySec);
+  }, [currentPhoto, copies, printDelaySec, schedulePrint]);
 
   // 4.5. Tekrar Bas (Reprint) - Kuyruk Çekmecesinden
   const handleReprintJob = useCallback(
@@ -890,7 +915,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Karşılama ekranı, etkinlik menüsü ve bitirme penceresi kendi tuşlarını yönetir: Enter/Space baskı başlatmasın
-      if (appMode !== 'event' || isEventMenuOpen || endDialog) return;
+      if (appMode !== 'event' || isEventMenuOpen || endDialog || isCameraOpen) return;
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA') {
         return;
@@ -1017,6 +1042,7 @@ export const App: React.FC = () => {
     appMode,
     isEventMenuOpen,
     endDialog,
+    isCameraOpen,
   ]);
 
   // İstatistikler
@@ -1099,7 +1125,8 @@ export const App: React.FC = () => {
       closeOpenedEvent();
       const token = eventTokenRef.current;
       recorder.attach(record);
-      setOpenedEvent({ id: record.id, name: record.name });
+      setOpenedEvent({ id: record.id, name: record.name, isCamera: Boolean(record.camera) });
+      setCameraAutoPrint(record.camera?.autoPrint ?? 'resent');
       setFilterMode(record.view.filterMode ?? 'all');
       setWelcomeMessage(null);
       setAppMode('event');
@@ -1213,17 +1240,27 @@ export const App: React.FC = () => {
     void runEventAction('Etkinlikler okunamadı', refreshWelcome).then(() => setAppMode('welcome'));
   };
 
-  const handleConfirmEnd = async () => {
+  const handleConfirmEnd = async (endOptions: EventEndOptions) => {
     if (!endDialog || isEnding || activePrintCount > 0) return;
     setIsEnding(true);
     setEndError(null);
     try {
-      const ended = await window.electronAPI!.endEvent(endDialog.event.id);
+      const ended = await window.electronAPI!.endEvent(endDialog.event.id, endOptions);
       const { next } = endDialog;
       closeOpenedEvent();
       setEndDialog(null);
       setAppMode('welcome');
-      setWelcomeMessage({ kind: 'success', text: `${ended.name} bitti ve geçmişe kaydedildi.` });
+      const cameraNote = ended.camera
+        ? ended.camera.photosDeleted
+          ? ' Kameradan gelen fotoğraflar silindi.'
+          : endOptions.deleteCameraPhotos
+            ? ` Kamera fotoğrafları silinemedi: ${ended.camera.dir}`
+            : ` Kamera fotoğrafları: ${ended.camera.dir}`
+        : '';
+      setWelcomeMessage({
+        kind: ended.camera && endOptions.deleteCameraPhotos && !ended.camera.photosDeleted ? 'error' : 'success',
+        text: `${ended.name} bitti ve geçmişe kaydedildi.${cameraNote}`,
+      });
       await refreshWelcome();
       if (next) await startEvent(next);
     } catch (err) {
@@ -1234,6 +1271,64 @@ export const App: React.FC = () => {
     } finally {
       setIsEnding(false);
     }
+  };
+
+  // Kablosuz kamera: durum, gelen kare ve kameradan baskı isteği
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api) return;
+    void api.getCameraStatus().then(setCameraStatus).catch(() => {});
+    return api.onCameraStatus(setCameraStatus);
+  }, []);
+
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
+  const activePrinter = printers.find((p) => p.name === selectedPrinter);
+  // Kendiliğinden baskıyı engelleyen durum (kullanıcı masada olmayabilir: sessizce boşa iş gönderme)
+  const cameraPrintBlocker = !activePrinter
+    ? 'yazıcı bulunamadı'
+    : activePrinter.isDNP && activePrinter.usbConnected === false
+      ? 'yazıcının USB kablosu takılı değil'
+      : activePrinter.status === 'disabled' && !activePrinter.pausedByUser
+        ? 'yazıcı hata ile durdu'
+        : activePrinter.mediaRemaining === 0
+          ? 'yazıcıda kâğıt bitti'
+          : null;
+  const handleCameraFileRef = useRef<(file: FileItem, resent: boolean, receivedAt: number) => void>(() => {});
+  handleCameraFileRef.current = (file, resent, receivedAt) => {
+    addFilesToPhotos([file]);
+    if (cameraAutoPrint === 'off' || (cameraAutoPrint === 'resent' && !resent)) return;
+    // Etkinlik ekranı açılmadan (karşılama ekranındayken) alınmış kare sonradan kendiliğinden basılmaz
+    if (receivedAt < cameraListenSinceRef.current) return;
+    // Listede varsa masada yapılan kadraj/renk ayarıyla, yoksa ortalı varsayılanla
+    const photo = photosRef.current.find((p) => p.path === file.path) ?? toPhotoItem(file);
+    if (cameraPrintBlocker) {
+      const message = `Kameradan baskı isteği (${file.name}) basılmadı: ${cameraPrintBlocker}.`;
+      setLastPrintStatus({ success: false, message });
+      setEventInfo(message);
+      return;
+    }
+    schedulePrint(photo, 1, Math.max(printDelaySec, CAMERA_PRINT_DELAY_SEC), true);
+  };
+  const isCameraEvent = openedEvent?.isCamera ?? false;
+  // Yalnızca etkinlik ekranı açıkken (iptal çubuğu görünürken) dinlenir; karşılamada gelen kare klasör izleyicisiyle eklenir
+  const isCameraLive = isCameraEvent && appMode === 'event';
+  const cameraListenSinceRef = useRef(Infinity);
+  useEffect(() => {
+    if (!isCameraLive || !window.electronAPI) return;
+    cameraListenSinceRef.current = Date.now();
+    const off = window.electronAPI.onCameraFile(({ file, resent, receivedAt }) =>
+      handleCameraFileRef.current(file, resent, receivedAt)
+    );
+    return () => {
+      cameraListenSinceRef.current = Infinity;
+      off();
+    };
+  }, [isCameraLive]);
+
+  const handleChangeCameraAutoPrint = (mode: CameraAutoPrint) => {
+    setCameraAutoPrint(mode);
+    recorder.send({ cameraAutoPrint: mode }, true);
   };
 
   const handleExportCsv = (id: string) =>
@@ -1289,6 +1384,8 @@ export const App: React.FC = () => {
           onEnd={() => void runEventAction('Etkinlik bitirilemedi', () => requestEndEvent(null))}
           onStart={handleStartEvent}
           onExportCsv={handleExportCsv}
+          cameraStatus={cameraStatus}
+          onOpenCamera={() => setIsCameraOpen(true)}
         />
       )}
 
@@ -1296,6 +1393,11 @@ export const App: React.FC = () => {
         <>
         {/* Üst Bar */}
         <Header
+          cameraChip={
+            isCameraEvent && cameraStatus ? (
+              <CameraStatusChip status={cameraStatus} onClick={() => setIsCameraOpen(true)} />
+            ) : undefined
+          }
           eventName={openedEvent?.name ?? ''}
           isEventMenuOpen={isEventMenuOpen}
           onToggleEventMenu={setIsEventMenuOpen}
@@ -1402,6 +1504,18 @@ export const App: React.FC = () => {
       <LoadProgressBar progress={loadProgress} />
       <PendingPrintBar items={pendingPrints} onCancel={cancelPendingPrint} />
 
+      {isCameraOpen && cameraStatus && (
+        <CameraModal
+          status={cameraStatus}
+          autoPrint={isCameraEvent && appMode === 'event' ? cameraAutoPrint : null}
+          onChangeAutoPrint={handleChangeCameraAutoPrint}
+          onRegeneratePassword={async () => {
+            setCameraStatus(await window.electronAPI!.regenerateCameraPassword());
+          }}
+          onClose={() => setIsCameraOpen(false)}
+        />
+      )}
+
       {endDialog && (
         <EndEventModal
           event={endDialog.event}
@@ -1409,7 +1523,7 @@ export const App: React.FC = () => {
           startsNext={endDialog.next !== null}
           isEnding={isEnding}
           error={endError}
-          onConfirm={() => void handleConfirmEnd()}
+          onConfirm={(options) => void handleConfirmEnd(options)}
           onCancel={() => setEndDialog(null)}
         />
       )}

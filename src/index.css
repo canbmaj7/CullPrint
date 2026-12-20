@@ -2826,3 +2826,383 @@ kbd {
   gap: var(--space-2);
   margin-top: 20px;
 }
+
+/* ===== Kablosuz kamera ===== */
+.camera-state-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: var(--text-muted);
+}
+
+.online .camera-state-dot {
+  background-color: var(--success-green);
+}
+
+.waiting .camera-state-dot {
+  background-color: var(--warning-amber);
+  animation: camera-pulse 1.6s ease-in-out infinite;
+}
+
+.error .camera-state-dot {
+  background-color: var(--error-red);
+}
+
+@keyframes camera-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waiting .camera-state-dot {
+    animation: none;
+  }
+}
+
+.camera-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  max-width: 220px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.camera-chip:hover {
+  background-color: var(--bg-hover);
+}
+
+.camera-chip.error {
+  border-color: var(--error-red);
+  background-color: var(--error-bg);
+}
+
+.camera-chip-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.camera-chip-text small {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1279px) {
+  .camera-chip-text small {
+    display: none;
+  }
+}
+
+@media (max-width: 1199px) {
+  .camera-chip-text {
+    display: none;
+  }
+}
+
+.camera-dialog {
+  width: min(560px, 100vw - 2 * var(--space-5));
+  max-height: calc(100vh - 2 * var(--space-5));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  background-color: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+}
+
+.camera-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.6);
+}
+
+.camera-dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--bg-panel);
+}
+
+.camera-dialog-head h2 {
+  flex: 1;
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.camera-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+.camera-dialog section h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.camera-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-card);
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+}
+
+.camera-state.error {
+  background-color: var(--error-bg);
+  color: var(--error-red);
+}
+
+.camera-state-meta {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.camera-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  background-color: var(--warning-bg);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.camera-alert svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--warning-amber);
+}
+
+.camera-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.camera-field {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-card);
+}
+
+.camera-field dt {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.camera-field dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.camera-field code {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  user-select: all;
+}
+
+.camera-regenerate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.camera-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 20px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.camera-note {
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.camera-note code,
+.welcome-camera code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.camera-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.camera-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+}
+
+.camera-option.active {
+  border-color: var(--accent-blue);
+  background-color: var(--bg-card);
+}
+
+.camera-option input {
+  margin-top: 3px;
+  accent-color: var(--accent-blue);
+}
+
+.camera-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.camera-option b {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+
+.camera-option small {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.welcome-source {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.welcome-source button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-app);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-base);
+  cursor: pointer;
+}
+
+.welcome-source button.active {
+  border-color: var(--accent-blue);
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.welcome-camera {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.end-event-camera {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.end-event-camera legend {
+  padding: 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: var(--weight-semibold);
+}
+
+.end-event-camera label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-base);
+  cursor: pointer;
+}
+
+.end-event-camera input {
+  accent-color: var(--accent-blue);
+}
+
+.end-event-path {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.primary-btn.danger,
+.primary-btn.danger:hover:not(:disabled) {
+  background-color: #c42b2b; /* beyaz metinle 5.5:1 */
+}
+
+.pending-print-item.from-camera {
+  border-color: var(--warning-amber);
+}

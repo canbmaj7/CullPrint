@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { ArchivedEvent, CurrentEvent, EventPatch, EventRecord, EventStartInput } from '../src/utils/event';
+import type { ArchivedEvent, CurrentEvent, EventEndOptions, EventPatch, EventRecord, EventStartInput } from '../src/utils/event';
+import type { CameraStatus } from '../src/utils/camera';
 
 export interface FileItem {
   name: string;
@@ -130,7 +131,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
   resumeEvent: (): Promise<EventRecord> => ipcRenderer.invoke('event-resume'),
   updateEvent: (id: string, patch: EventPatch, immediate = false): Promise<void> =>
     ipcRenderer.invoke('event-update', id, patch, immediate),
-  endEvent: (id: string): Promise<ArchivedEvent> => ipcRenderer.invoke('event-end', id),
+  endEvent: (id: string, options?: EventEndOptions): Promise<ArchivedEvent> => ipcRenderer.invoke('event-end', id, options),
+  getCameraStatus: (): Promise<CameraStatus> => ipcRenderer.invoke('camera-status'),
+  regenerateCameraPassword: (): Promise<CameraStatus> => ipcRenderer.invoke('camera-regenerate-password'),
+  onCameraStatus: (callback: (status: CameraStatus) => void): (() => void) => {
+    const listener = (_event: unknown, status: CameraStatus) => callback(status);
+    ipcRenderer.on('camera-status', listener);
+    return () => ipcRenderer.removeListener('camera-status', listener);
+  },
+  onCameraFile: (callback: (payload: { file: FileItem; resent: boolean; receivedAt: number }) => void): (() => void) => {
+    const listener = (_event: unknown, payload: { file: FileItem; resent: boolean; receivedAt: number }) => callback(payload);
+    ipcRenderer.on('camera-file', listener);
+    return () => ipcRenderer.removeListener('camera-file', listener);
+  },
   listArchivedEvents: (): Promise<ArchivedEvent[]> => ipcRenderer.invoke('event-list-archive'),
   exportEventCsv: (id: string): Promise<string | null> => ipcRenderer.invoke('event-export-csv', id),
   onEventSaveStatus: (callback: (error: string | null) => void): (() => void) => {

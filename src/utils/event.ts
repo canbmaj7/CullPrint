@@ -37,6 +37,17 @@ export interface EventView {
   filterMode?: FilterMode;
 }
 
+/**
+ * Kameradan (Wi‑Fi FTP) gelen kare ne zaman kendiliğinden basılır:
+ * 'off' hiç, 'resent' daha önce alınmış kare kameradan yeniden gönderilince, 'all' her gelen kare.
+ */
+export type CameraAutoPrint = 'off' | 'resent' | 'all';
+
+export interface EventCamera {
+  dir: string; // gelen fotoğrafların klasörü (etkinliğin klasörü de budur)
+  autoPrint: CameraAutoPrint;
+}
+
 export interface EventRecord {
   version: number;
   id: string;
@@ -49,6 +60,7 @@ export interface EventRecord {
   folderPath: string | null;
   extraFiles: string[]; // sürükle-bırakla eklenen, klasör dışındaki dosyalar
   photoCount: number;
+  camera?: EventCamera; // kaynak kablosuz kameraysa
   photos: Record<string, EventPhotoState>; // anahtar: photoKey
   jobs: EventJob[];
   view: EventView;
@@ -64,6 +76,7 @@ export interface ArchivedEvent {
   folderPath: string | null;
   photoCount: number;
   summary: EventSummary;
+  camera?: { dir: string; photosDeleted: boolean };
 }
 
 export interface EventSummary {
@@ -78,6 +91,11 @@ export interface EventStartInput {
   name: string;
   date: string;
   folderPath: string | null;
+  source?: 'folder' | 'camera'; // kamera: klasör ana süreçte etkinlik adıyla açılır
+}
+
+export interface EventEndOptions {
+  deleteCameraPhotos?: boolean;
 }
 
 /** Arayüzün bildirdiği fark; yalnızca gelen alanlar birleştirilir */
@@ -88,6 +106,7 @@ export interface EventPatch {
   photos?: Record<string, EventPhotoState | null>; // null: kayıt silinir
   jobs?: EventJob[]; // id'ye göre eklenir/güncellenir
   view?: EventView;
+  cameraAutoPrint?: CameraAutoPrint;
 }
 
 export interface CurrentEvent {

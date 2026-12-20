@@ -29,7 +29,7 @@ before(async () => {
   });
   await server.start();
 });
-after(() => server.stop());
+after(async () => { await server.stop(); fs.rmSync(work, { recursive: true, force: true }); });
 
 const photo = (name, bytes = 300_000, seed = name) => {
   const p = path.join(work, name);

@@ -1,7 +1,7 @@
 # Plan: Kablosuz Kamera (Wi‑Fi FTP) + Kameradan Seçip Basma
 
-> **Durum (2026-12-21):** 0. adım (araştırma) ve 1. adım (FTP sunucusu, arayüz yok) bitti: `electron/camera/ftpServer.ts`,
-> `tests/ftpServer.test.mjs` (curl ile 7 test). Sıradaki: 2. adım (etkinlikte kaynak seçimi, bağlantı kartı, üst çubuk durumu).
+> **Durum (2026-12-21):** 0–3. adımlar KODLANDI ve test edildi (birim + sahte yazıcı ve curl ile uçtan uca).
+> Kalan: **4. adım, gerçek Sony kamera ile saha testi** (aşağıda "Gerçek kamerayla ölçülecek"). Windows'ta denenmedi.
 > `planEtkinlik.md`'nin üstüne kurulur: kamera, etkinliğin bir **kaynak** seçeneğidir (Klasör / Kamera (Wi‑Fi)).
 
 ## Amaç
@@ -102,6 +102,25 @@ Sunucu tüm ağ arayüzlerinde dinler; bağlantı kartı her arayüzün IP'sini 
   dosya yeniden yazılmaz); aynı ad + farklı içerik = `_2`.
 - Pasif veri bağlantısı yalnızca kameranın adresinden kabul edilir; PORT başka bir makineyi gösteremez.
 - Uzantı süzgeci ve boyut sınırı (varsayılan 300 MB). Silme (DELE) yok sayılır: kamera alınmış fotoğrafı silemez.
+
+## 2–3. adım: nasıl kodlandı (2026-12-21)
+- **Ana süreç:** `electron/camera/service.ts` (`CameraService`): `userData/camera.json` ayarları (kullanıcı `cullprint`,
+  karışmayan harflerden 8 haneli şifre, port **2121**, pasif **50000–50010**, kök `Resimler/CullPrint`), sunucuyu
+  etkinlik açılınca/devam edilince başlatır (`syncCamera`, `main.ts`), bitirirken önce kapatır. Port doluysa anlaşılır hata.
+  Durum (`camera-status` olayı): bağlı adresler, kare sayısı, son kare, son yanlış şifre, son reddedilen dosya, adresler
+  (hotspot `10.42.0.1` / `192.168.137.1` başta). Gelen kare `camera-file` olayıyla `receivedAt` damgalı gider.
+- **Etkinlik:** `EventRecord.camera = { dir, autoPrint }`; klasör `<kök>/<tarih> <ad>` (çakışırsa `(2)`), `folderPath` da odur
+  (klasör izleyicisi ve "Basıldı" mantığı aynen çalışır). Arşivde `camera: { dir, photosDeleted }`.
+  Silme yalnızca kök klasörün **içindeyse** yapılır (`isInside`), değilse etkinlik bitmez.
+- **Arayüz:** karşılamada kaynak seçimi (Klasör / Kamera (Wi‑Fi)); üst çubukta `CameraStatusChip` (bağlı / aktif: son 10 dk
+  kare geldi / bekleniyor / şifre yanlış / hata); `CameraModal` (kopyalanabilir bilgiler, Sony adımları, şifre yenile,
+  kameradan baskı seçimi). Bitirirken sakla/sil seçimi zorunlu (`EndEventModal`).
+- **Kameradan baskı** (`App.tsx`, `schedulePrint`): `resent` (varsayılan; aynı kare yeniden gelince) / `all` / `off`.
+  1 kopya, o anki kâğıt/yüzey, masada yapılmış kadraj/renk varsa o, yoksa ortalı; iptal süresi **en az 5 sn**
+  (`CAMERA_PRINT_DELAY_SEC`), çubukta "Kameradan baskı isteği". Yazıcı yok/USB yok/hata/kâğıt bitti ise basmaz, uyarır.
+  Yalnızca etkinlik ekranı açıkken dinlenir; karşılamadayken gelen kare listeye girer ama sonradan basılmaz.
+- **Testler:** `tests/camera.test.mjs` (6), `tests/ftpServer.test.mjs` (7). Uçtan uca 15 adım (sanal KWin + sahte CUPS +
+  curl) scratchpad'deydi, repoda değil.
 
 ## Açık sorular (kodlamadan önce)
 1. ~~Kamera modeli?~~ Sony (model adı netleşince ayar adımları README'ye).

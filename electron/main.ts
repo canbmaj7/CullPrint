@@ -10,8 +10,9 @@ import { RAW_EXTENSIONS, resolveImageSource } from './raw';
 import { readShotInfo } from './shot';
 import { readJpegDimensions } from './jpeg';
 import { EventStore } from './events';
+import { CameraService } from './camera/service';
 import type { PrintRequest } from './print/types';
-import type { EventPatch, EventStartInput } from '../src/utils/event';
+import type { EventEndOptions, EventPatch, EventStartInput } from '../src/utils/event';
 
 // sharp (libvips) opsiyonel: yüklenemezse platformun yerel küçük resim API'sine, o da yoksa orijinale düşülür
 let sharpModule: typeof import('sharp') | null | undefined;
@@ -203,6 +204,36 @@ const eventStore = new EventStore(path.join(app.getPath('userData'), 'events'), 
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('event-save-status', error);
 });
 
+const sendToWindow = (channel: string, payload: unknown) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+};
+
+// Kablosuz kamera: FTP sunucusu yalnızca kamera kaynaklı etkinlik açıkken çalışır
+const cameraService = new CameraService(
+  path.join(app.getPath('userData'), 'camera.json'),
+  path.join(app.getPath('pictures'), 'CullPrint'),
+  {
+    onStatus: (status) => sendToWindow('camera-status', status),
+    onFile: (file) => {
+      // Klasör izleyicisi de görür (2 sn); bu yol kameradan baskı isteğini beklemeden iletir
+      const receivedAt = Date.now();
+      void (async () => {
+        try {
+          const stat = await fs.promises.stat(file.path);
+          const meta = await parseImageInfo(file.path);
+          sendToWindow('camera-file', {
+            file: { name: file.name, path: file.path, size: stat.size, lastModified: stat.mtimeMs, ...meta },
+            resent: file.resent,
+            receivedAt,
+          });
+        } catch (err) {
+          console.error('Kameradan gelen dosya okunamadı:', file.path, err);
+        }
+      })();
+    },
+  }
+);
+
 // Arayüz süreci çökerse beyaz ekranda kalma: kayıt korunur, pencere karşılama ekranıyla yeniden açılır.
 // Açılır açılmaz yine çökerse sonsuz döngüye girme.
 const RENDERER_RELOAD_MIN_MS = 15000;
@@ -270,8 +301,7 @@ if (!hasInstanceLock) {
   app.on('will-quit', (event) => {
     if (!eventsClosed) {
       event.preventDefault();
-      void eventStore
-        .close()
+      void Promise.all([eventStore.close(), cameraService.stop()])
         .catch((err) => console.error('Etkinlik kapanışta kaydedilemedi:', err))
         .finally(() => {
           eventsClosed = true;
@@ -677,12 +707,35 @@ ipcMain.handle('get-cups-queue', () => printBackend.getQueue());
 
 // 9. Etkinlikler (electron/events.ts)
 ipcMain.handle('event-get-current', () => eventStore.getCurrent());
-ipcMain.handle('event-start', (_event, input: EventStartInput) => eventStore.start(input));
-ipcMain.handle('event-resume', () => eventStore.resume());
+// Etkinlik açılınca kamera kaynağıysa alım başlar; açılamasa da etkinlik açılır (durum arayüzde görünür)
+async function syncCamera(record: { camera?: { dir: string } } | null) {
+  if (record?.camera) {
+    await fs.promises.mkdir(record.camera.dir, { recursive: true }).catch(() => {});
+    await cameraService.start(record.camera.dir);
+  } else {
+    await cameraService.stop();
+  }
+}
+ipcMain.handle('event-start', async (_event, input: EventStartInput) => {
+  const record = await eventStore.start(input, cameraService.root);
+  await syncCamera(record);
+  return record;
+});
+ipcMain.handle('event-resume', async () => {
+  const record = await eventStore.resume();
+  await syncCamera(record);
+  return record;
+});
 ipcMain.handle('event-update', (_event, id: string, patch: EventPatch, immediate: boolean) =>
   eventStore.update(id, patch, immediate)
 );
-ipcMain.handle('event-end', (_event, id: string) => eventStore.end(id));
+ipcMain.handle('event-end', async (_event, id: string, options: EventEndOptions = {}) => {
+  // Silinecek klasöre yazan sunucu önce kapanır
+  await cameraService.stop();
+  return eventStore.end(id, options, cameraService.root);
+});
+ipcMain.handle('camera-status', () => cameraService.status());
+ipcMain.handle('camera-regenerate-password', () => cameraService.regeneratePassword());
 ipcMain.handle('event-list-archive', () => eventStore.listArchive());
 ipcMain.handle('event-export-csv', async (_event, id: string): Promise<string | null> => {
   if (!mainWindow) return null;

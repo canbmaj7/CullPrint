@@ -1,6 +1,6 @@
 // Etkinlik kaydı (electron/events.ts) testleri: npm test
 // events.ts esbuild ile geçici bir ESM paketine derlenip Node'un kendi test koşucusuyla denenir.
-import { test, before } from 'node:test';
+import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,14 +10,17 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cullprint-test-')), 'events.mjs');
+const bundleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cullprint-test-'));
+const bundle = path.join(bundleDir, 'events.mjs');
+const made = [bundleDir];
+after(() => made.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 let EventStore, jobsToCsv;
 before(async () => {
   await build({ entryPoints: [path.join(root, 'electron/events.ts')], bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'warning' });
   ({ EventStore, jobsToCsv } = await import(bundle));
 });
 console.error = () => {}; // beklenen hata kayıtları çıktıyı kirletmesin
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cpe-'));
+const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cpe-')); made.push(d); return d; };
 const read = (d) => JSON.parse(fs.readFileSync(path.join(d, 'current.json'), 'utf8'));
 const open = (d, cb) => { const s = new EventStore(d, cb); s.load(); return s; };
 const job = (id, o = {}) => ({ id, at: '2026-11-29T11:05:00.000Z', name: 'A.JPG', photoPath: '/x/A.JPG', copies: 2, finish: 'Parlak', mediaSize: 'w432h576', printer: 'P', status: 'sent', ...o });

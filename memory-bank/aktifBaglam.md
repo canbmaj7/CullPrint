@@ -6,10 +6,15 @@ Windows yazdırma arka ucu yazıldı ama gerçek Windows + DS620 ile henüz dene
 run 35460504144'ün `.exe`'siyle (taşınabilir `CullPrint 1.0.0.exe`) test edecek. Sonuçlar gelince önce
 onlara göre düzeltme yapılacak. Uygulama artık yazıcıdan bağımsız sunuluyor (README: "DS620 ile test edildi").
 
-## Son Eklenen: Etkinlik Akışı (2026-12-20)
+## Son Eklenen: Kablosuz Kamera (2026-12-21)
+Etkinlik kaynağı olarak **Kamera (Wi‑Fi)**: uygulama içi FTP sunucusu (port 2121), Sony FTP aktarımı; gelen kare listeye
+akar, kameradan yeniden gönderilen kare (ya da ayara göre her kare) 5 sn iptal süresiyle 1 kopya basılır. Bitirirken
+gelen fotoğraflar sakla/sil. Ayrıntı `planKamera.md`. **Gerçek Sony kamerayla ve Windows'ta denenmedi** (sıradaki iş).
+
+## Etkinlik Akışı (2026-12-20)
 Uygulama artık karşılama ekranıyla açılır ve bir **etkinlik** içinde çalışır (`planEtkinlik.md`, ayrıntı `ilerleme.md`).
 Fotoğraf ayarları, "Basıldı" sayıları ve baskı günlüğü `userData/events/current.json`'da; biten etkinlik `archive/`'a
-özetle taşınır. Gerçek yazıcıyla ve Windows'ta henüz denenmedi. Sırada: kablosuz kamera (`planKamera.md`, açık sorular bekliyor).
+özetle taşınır. Gerçek yazıcıyla ve Windows'ta henüz denenmedi. Kablosuz kamera bunun üstüne kuruldu (yukarıda).
 
 ## Son Eklenenler (2026-10-03)
 Klasör izleme, ARW desteği, renk ayarı, fotoğraf bilgisi ve baskı öncesi iptal süresi eklendi (ayrıntı: `ilerleme.md`).

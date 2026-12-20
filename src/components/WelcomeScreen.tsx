@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarDays,
+  Camera,
   CheckCircle2,
   Download,
   FolderOpen,
@@ -13,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PrinterState } from '../types';
+import type { CameraStatus } from '../utils/camera';
 import {
   formatIsoDate,
   parseTrDate,
@@ -45,6 +47,8 @@ interface WelcomeScreenProps {
   onEnd: () => void;
   onStart: (input: EventStartInput) => void;
   onExportCsv: (id: string) => void;
+  cameraStatus: CameraStatus | null;
+  onOpenCamera: () => void;
 }
 
 function printerStatus(printer: PrinterState | undefined): { tone: 'online' | 'warning' | 'offline'; text: string } {
@@ -70,11 +74,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onEnd,
   onStart,
   onExportCsv,
+  cameraStatus,
+  onOpenCamera,
 }) => {
   const { event, crashed, notice } = current;
   const [name, setName] = useState('');
   const [dateText, setDateText] = useState(() => formatIsoDate(toIsoDate(new Date())));
   const [showAllArchive, setShowAllArchive] = useState(false);
+  const [source, setSource] = useState<'folder' | 'camera'>('folder');
   const continueRef = useRef<HTMLButtonElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -92,7 +99,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isoDate || isBusy) return;
-    onStart({ name, date: isoDate, folderPath });
+    onStart({ name, date: isoDate, folderPath: source === 'folder' ? folderPath : null, source });
   };
 
   return (
@@ -136,6 +143,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   {formatIsoDate(event.date)} · {event.photoCount} fotoğraf · {summary.copies} baskı
                 </p>
                 <p className="welcome-path" title={event.folderPath ?? undefined}>
+                  {event.camera ? 'Kablosuz kamera · ' : ''}
                   {event.folderPath ?? 'Klasörsüz (sürükle-bırak)'}
                 </p>
                 {crashed && (
@@ -193,6 +201,33 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             {!isoDate && <p className="welcome-field-error">Tarihi gün.ay.yıl olarak yazın (ör. 29.11.2026).</p>}
 
             <div className="welcome-field">
+              <span>Fotoğraflar nereden gelecek?</span>
+              <div className="welcome-source" role="radiogroup">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={source === 'folder'}
+                  className={source === 'folder' ? 'active' : ''}
+                  onClick={() => setSource('folder')}
+                >
+                  <FolderOpen size={15} />
+                  Klasör / SD kart
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={source === 'camera'}
+                  className={source === 'camera' ? 'active' : ''}
+                  onClick={() => setSource('camera')}
+                >
+                  <Camera size={15} />
+                  Kamera (Wi‑Fi)
+                </button>
+              </div>
+            </div>
+
+            {source === 'folder' ? (
+            <div className="welcome-field">
               <span>Fotoğraf klasörü</span>
               <div className="welcome-folder">
                 <button type="button" className="secondary-btn" onClick={onChooseFolder} disabled={isBusy}>
@@ -215,6 +250,18 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 )}
               </div>
             </div>
+            ) : (
+              <div className="welcome-camera">
+                <p>
+                  Kamera fotoğrafları Wi‑Fi ile gönderir, gelen kare listeye kendiliğinden eklenir. Fotoğraflar{' '}
+                  <code>{cameraStatus?.settings.root ?? 'Resimler/CullPrint'}</code> içinde etkinlik adıyla açılan klasöre iner.
+                </p>
+                <button type="button" className="secondary-btn" onClick={onOpenCamera}>
+                  <Camera size={15} />
+                  <span>Kamera bağlantı bilgileri</span>
+                </button>
+              </div>
+            )}
 
             <div className="welcome-submit">
               <button type="submit" className={event ? 'secondary-btn' : 'primary-btn large'} disabled={!isoDate || isBusy}>

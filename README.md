@@ -18,6 +18,8 @@ Makineden çıkan 3:2 oranındaki fotoğrafları farklı oranlı foto kâğıtla
 - **Tek tuşla baskı (`Space` / `Enter`):** Fotoğrafı yazıcı kuyruğuna gönderir ve "✓ Basıldı" damgası vurur. Baskı arka planda hazırlanır; beklemeden başka fotoğrafa geçip basmaya devam edebilirsiniz.
 - **Piksel-kusursuz 300 DPI:** Seçili kâğıt boyutunda tam piksel ölçüsünde raster üretir (ör. 6x8 için 1800x2400); yazıcı sürücüsünün kendi kafasına göre kırpmasını engeller.
 - **Kuyruk ve rulo takibi:** Baskı kuyruğu, iptal, tekrar basma; yazıcı bildiriyorsa kalan baskı sayısı, bildirmiyorsa elle rulo sayacı.
+- **Etkinlik kaydı:** Kadraj, renk, "Basıldı" sayıları ve baskı günlüğü etkinlikle birlikte kalıcıdır; çökmeden sonra kaldığınız yerden devam edersiniz. Biten etkinlikler geçmişte, CSV olarak dışa aktarılabilir.
+- **Kablosuz kamera (Wi‑Fi FTP):** Kameranın FTP aktarımı uygulamanın içindeki sunucuya bağlanır, her kare listeye akar. Kameradan yeniden gönderdiğiniz kare kendiliğinden basılır (5 sn iptal süresiyle). Bağlantı bilgileri uygulamada. Sony kameralar için hazırlandı, gerçek kamerayla saha testi bekliyor.
 - **Çoklu platform:** Linux (.AppImage), macOS (.dmg) ve Windows (.exe).
 
 ## Klavye kısayolları

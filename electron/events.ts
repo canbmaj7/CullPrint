@@ -12,6 +12,7 @@ import {
   type EventJob,
   type EventPatch,
   type EventRecord,
+  type EventEndOptions,
   type EventStartInput,
 } from '../src/utils/event';
 import { formatPaperSize } from '../src/utils/media';
@@ -77,7 +78,22 @@ function parseRecord(text: string): EventRecord {
     photos: isObject(data.photos) ? (data.photos as EventRecord['photos']) : {},
     jobs: Array.isArray(data.jobs) ? (data.jobs.filter((j) => isObject(j) && typeof j.id === 'string') as EventJob[]) : [],
     view: isObject(data.view) ? (data.view as EventRecord['view']) : {},
+    camera:
+      isObject(data.camera) && typeof data.camera.dir === 'string'
+        ? { dir: data.camera.dir, autoPrint: ['off', 'resent', 'all'].includes(data.camera.autoPrint as string) ? (data.camera.autoPrint as 'off') : 'resent' }
+        : undefined,
   };
+}
+
+/** Klasör adı olabilecek metin: '2026-11-29 Ayşe & Mehmet Düğünü' */
+export function folderSafeName(text: string): string {
+  return text.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '') || 'Etkinlik';
+}
+
+/** dir, root'un içinde mi (silmeden önce: yanlış yolu asla silme) */
+export function isInside(root: string, dir: string): boolean {
+  const rel = path.relative(path.resolve(root), path.resolve(dir));
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
 export class EventStore {
@@ -147,26 +163,39 @@ export class EventStore {
     return { event: this.current, crashed: this.crashed, notice: this.notice };
   }
 
-  async start(input: EventStartInput): Promise<EventRecord> {
+  /** cameraRoot: kaynak kameraysa gelen fotoğraf klasörünün açılacağı yer (ör. Resimler/CullPrint) */
+  async start(input: EventStartInput, cameraRoot?: string): Promise<EventRecord> {
     if (this.current) throw new Error('Süren bir etkinlik var; önce onu bitirin.');
     const now = new Date();
     const date = /^\d{4}-\d{2}-\d{2}$/.test(input.date) ? input.date : toIsoDate(now);
     const base = stamp(now);
     let id = base;
     for (let n = 2; fs.existsSync(path.join(this.archiveDir, `${id}.json`)); n++) id = `${base}-${n}`;
+    const name = input.name.trim().slice(0, MAX_NAME_LENGTH) || defaultEventName(date, now);
+
+    let camera: EventRecord['camera'];
+    if (input.source === 'camera') {
+      if (!cameraRoot) throw new Error('Kamera klasörü belirlenemedi.');
+      const stem = folderSafeName(`${date} ${name}`);
+      let dir = path.join(cameraRoot, stem);
+      for (let n = 2; fs.existsSync(dir); n++) dir = path.join(cameraRoot, `${stem} (${n})`);
+      await fs.promises.mkdir(dir, { recursive: true });
+      camera = { dir, autoPrint: 'resent' };
+    }
 
     const record: EventRecord = {
       version: EVENT_VERSION,
       id,
-      name: input.name.trim().slice(0, MAX_NAME_LENGTH) || defaultEventName(date, now),
+      name,
       date,
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
       endedAt: null,
       closedCleanly: false,
-      folderPath: input.folderPath || null,
+      folderPath: camera ? camera.dir : input.folderPath || null,
       extraFiles: [],
       photoCount: 0,
+      camera,
       photos: {},
       jobs: [],
       view: {},
@@ -206,14 +235,20 @@ export class EventStore {
       else record.jobs[index] = job;
     }
     if (patch.view) record.view = { ...record.view, ...patch.view };
+    if (patch.cameraAutoPrint && record.camera) record.camera.autoPrint = patch.cameraAutoPrint;
     record.updatedAt = new Date().toISOString();
     this.schedule(immediate);
   }
 
-  async end(id: string): Promise<ArchivedEvent> {
+  /** cameraRoot: kameradan gelenler silinecekse yalnızca bu klasörün içindeki etkinlik klasörü silinir */
+  async end(id: string, options: EventEndOptions = {}, cameraRoot?: string): Promise<ArchivedEvent> {
     const record = this.current;
     if (!record || record.id !== id) throw new Error('Süren etkinlik bulunamadı.');
     const { version, name, date, createdAt, folderPath, photoCount, jobs } = record;
+    const deleteCamera = Boolean(options.deleteCameraPhotos && record.camera);
+    if (deleteCamera && !(cameraRoot && isInside(cameraRoot, record.camera!.dir))) {
+      throw new Error('Kamera klasörü beklenen yerde değil, silinmedi.');
+    }
     const summary: ArchivedEvent = {
       id,
       name,
@@ -223,6 +258,7 @@ export class EventStore {
       folderPath,
       photoCount,
       summary: summarizeJobs(jobs),
+      camera: record.camera ? { dir: record.camera.dir, photosDeleted: deleteCamera } : undefined,
     };
     const file: ArchiveFile = { version, ...summary, jobs };
     await writeAtomic(path.join(this.archiveDir, `${id}.json`), JSON.stringify(file));
@@ -237,6 +273,13 @@ export class EventStore {
     await fs.promises.rm(this.currentPath, { force: true }).catch((err) => {
       console.warn('current.json silinemedi, sonraki açılışta silinir:', err); // load() arşivde görüp atar
     });
+    if (deleteCamera) {
+      // Etkinlik zaten geçmişte: silme yarım kalsa da kayıt tutarlı, kalan dosyalar elle silinebilir
+      await fs.promises.rm(record.camera!.dir, { recursive: true, force: true, maxRetries: 2 }).catch((err) => {
+        console.error('Kamera fotoğrafları silinemedi:', err);
+        summary.camera = { dir: record.camera!.dir, photosDeleted: false };
+      });
+    }
     return summary;
   }
 
@@ -271,8 +314,7 @@ export class EventStore {
 
   async exportCsv(id: string): Promise<{ fileName: string; content: string }> {
     const event = await this.readArchive(id);
-    const safeName = event.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.+$/, '');
-    return { fileName: `${event.date} ${safeName || 'Etkinlik'}.csv`, content: jobsToCsv(event.jobs) };
+    return { fileName: `${folderSafeName(`${event.date} ${event.name}`)}.csv`, content: jobsToCsv(event.jobs) };
   }
 
   private clearTimer() {

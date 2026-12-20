@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
-import type { ArchivedEvent, CurrentEvent, EventPatch, EventRecord, EventStartInput } from './utils/event';
+import type { ArchivedEvent, CurrentEvent, EventEndOptions, EventPatch, EventRecord, EventStartInput } from './utils/event';
+import type { CameraStatus } from './utils/camera';
 
 export interface FileItem {
   name: string;
@@ -115,7 +116,14 @@ export interface IElectronAPI {
   resumeEvent: () => Promise<EventRecord>;
   // immediate: beklemeden diske yaz (baskı); değilse ~1 sn içinde toplu yazılır
   updateEvent: (id: string, patch: EventPatch, immediate?: boolean) => Promise<void>;
-  endEvent: (id: string) => Promise<ArchivedEvent>;
+  // deleteCameraPhotos: kameradan gelen fotoğrafların klasörü silinir
+  endEvent: (id: string, options?: EventEndOptions) => Promise<ArchivedEvent>;
+  getCameraStatus: () => Promise<CameraStatus>;
+  // Yeni şifre kameraya yeniden girilmelidir
+  regenerateCameraPassword: () => Promise<CameraStatus>;
+  onCameraStatus: (callback: (status: CameraStatus) => void) => () => void;
+  // Kameradan tamamı alınmış kare; resent: aynı kare daha önce alınmıştı (kameradan baskı isteği)
+  onCameraFile: (callback: (payload: { file: FileItem; resent: boolean; receivedAt: number }) => void) => () => void;
   listArchivedEvents: () => Promise<ArchivedEvent[]>;
   // Kaydedilen dosyanın yolu; kullanıcı vazgeçtiyse null
   exportEventCsv: (id: string) => Promise<string | null>;
