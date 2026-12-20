@@ -1,6 +1,7 @@
 # Plan: Kablosuz Kamera (Wi‑Fi FTP) + Kameradan Seçip Basma
 
-> **Durum:** Yalnızca plan, kodlanmadı (2026-11-29). Kullanıcı "başla" demeden kodlama.
+> **Durum (2026-12-21):** 0. adım (araştırma) ve 1. adım (FTP sunucusu, arayüz yok) bitti: `electron/camera/ftpServer.ts`,
+> `tests/ftpServer.test.mjs` (curl ile 7 test). Sıradaki: 2. adım (etkinlikte kaynak seçimi, bağlantı kartı, üst çubuk durumu).
 > `planEtkinlik.md`'nin üstüne kurulur: kamera, etkinliğin bir **kaynak** seçeneğidir (Klasör / Kamera (Wi‑Fi)).
 
 ## Amaç
@@ -75,9 +76,36 @@ Sunucu tüm ağ arayüzlerinde dinler; bağlantı kartı her arayüzün IP'sini 
 3. **Otomatik bas (Düzen A):** etkinlik anahtarı, tekrar gelen kare = tekrar bas, rulo bitmişse/yazıcı hatadaysa basmaz, uyarır.
 4. **Gerçek kamerayla test:** otomatik + elle gönderme, Wi‑Fi kopması, hotspot, Windows güvenlik duvarı. Karma düzen burada doğrulanır.
 
+## Kararlar (2026-12-21)
+| Konu | Karar |
+|---|---|
+| Kamera | **Sony** (model henüz belli değil; ARW desteği A7 V ile denenmişti). |
+| Gelen fotoğraflar etkinlik bitince | **Bitirirken sor:** sil / sakla. |
+| Otomatik baskı | **Ortalı kadraj, 1 kopya**, o anki kâğıt/yüzey, uzun iptal süresi (5 sn). |
+| Sunucu | **Kendi sunucumuz** (bağımlılıksız). `ftp-srv` ~2 yıldır sürüm çıkarmıyor, eski bağımlılıkları var. |
+
+## 0. adım araştırma bulguları (Sony yardım kılavuzları)
+- Kamerada sunucu başına **pasif mod açık/kapalı** seçilir; ikisi de desteklenir (PASV/EPSV ve PORT).
+- **"FTP Trans. (This Img.)"**: izlemedeki tek kareyi gönderen komut; özel tuşa ya da fonksiyon menüsüne atanabilir
+  (bazı modellerde yazılım 3.00/4.00 ve üstü). Düzen A'nın kamera tarafı budur.
+- **Toplu aktarım** yalnızca korumalı ya da aktarılmamış karelerle sınırlanabilir. Yedek kural (korumalı kare = bas) buna dayanır.
+- "Protect Image in FTP transfer": aktarılan kareyi kamerada otomatik korur (yazılım 6.00+ bazı modellerde).
+- Kesilen aktarım yeniden bağlanınca sürer: sunucu REST/APPE ile yarım dosyaya devam eder, yarım dosya listeye hiç düşmez.
+- **Hâlâ gerçek kamerayla ölçülecek:** daha önce aktarılmış kareyi "This Img." ile yeniden gönderiyor mu, hangi FTP komutlarını
+  kullanıyor (sunucu her komutu `onActivity` ile bildirir, tanı günlüğü buradan), dosya adı çakışmasında ne yapıyor.
+- Kaynaklar: helpguide.sony.net "About image transfer", "Registering an FTP server", "Protecting transferred files".
+
+## 1. adım: sunucu nasıl davranır
+- Kullanıcı/şifre zorunlu (3 yanlışta bağlantı kesilir), en fazla 4 bağlantı, 5 dk boşta kalınca kapanır.
+- Klasörler sanal: kamera istediği klasörü kursun, her dosya tek gelen klasörüne yalnızca adıyla iner (yol kaçışı yok).
+- `.ad.part`'a yazılır, tamamlanınca asıl adına taşınır. Aynı ad + aynı içerik = **yeniden gönderim** (`resent: true`,
+  dosya yeniden yazılmaz); aynı ad + farklı içerik = `_2`.
+- Pasif veri bağlantısı yalnızca kameranın adresinden kabul edilir; PORT başka bir makineyi gösteremez.
+- Uzantı süzgeci ve boyut sınırı (varsayılan 300 MB). Silme (DELE) yok sayılır: kamera alınmış fotoğrafı silemez.
+
 ## Açık sorular (kodlamadan önce)
-1. **Kamera modeli?** FTP aktarımı, elle tek kare gönderme ve özel tuş ataması modele bağlı.
-2. **Wi‑Fi ile gelen fotoğraflar PC'de kalıcı mı?** Kablosuz yolda kareler ister istemez diske iner (eski "fotoğraf
+1. ~~Kamera modeli?~~ Sony (model adı netleşince ayar adımları README'ye).
+2. ~~Wi‑Fi ile gelen fotoğraflar PC'de kalıcı mı?~~ Bitirirken sorulur. Kablosuz yolda kareler ister istemez diske iner (eski "fotoğraf
    saklama yok" kararıyla çelişir). Öneri: etkinlik sürerken klasörde kalır, "Etkinliği Bitir"de **sor**: sil / sakla.
 3. **Ağ:** mekân Wi‑Fi'ı mı, PC hotspot'u mu, seyahat router'ı mı? (Öneri: seyahat router'ı ya da hotspot; mekân ağına güvenme.)
-4. **Otomatik baskıda kadraj:** ortalı varsayılan kadraj + 1 kopya uygun mu?
+4. ~~Otomatik baskıda kadraj~~ Ortalı + 1 kopya.
