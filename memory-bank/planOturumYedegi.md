@@ -1,5 +1,7 @@
 # Plan: Oturum Yedeği ve Çökme Sonrası Kurtarma
 
+> **YERİNİ ALDI (2026-11-29):** Bu plan `planEtkinlik.md` ile birleştirildi ve açık soruları cevaplandı. Güncel plan orası.
+
 > **Durum:** Yalnızca plan — henüz kodlanmadı (kullanıcıyla 2026-09-19'da konuşuldu, "ileride tekrar konuşuruz").
 > Uygulamaya geçmeden önce aşağıdaki **açık sorular** kullanıcıyla netleştirilmeli.
 

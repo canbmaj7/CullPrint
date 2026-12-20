@@ -28,7 +28,8 @@ Bu dosya sadece Claude'un otomatik yüklediği, projeye özel kritik kurallar ve
 ## Kalıcılık
 
 - Baskı kuyruğu/geçmişi kalıcı değildir (her açılış temiz). Kalıcı: rulo sayacı, yazıcı ayarları, tema, rulo kapasitesi, "Basıldı" rozetleri (`cullprint_printed_counts`, geçici).
-- Oturum yedeği/çökme kurtarma **planlandı, kodlanmadı**: `memory-bank/planOturumYedegi.md` — kullanıcı açık soruları yanıtlamadan başlama.
+- Etkinlik akışı (karşılama ekranı + oturum yedeği/çökme kurtarma) **planlandı, kodlanmadı**: `memory-bank/planEtkinlik.md` (kararlar alındı, 2026-11-29). Kullanıcı "başla" demeden kodlama.
+- Kablosuz kamera (Wi‑Fi FTP, uygulama içi FTP sunucusu; her kare akar + kameradan yeniden gönderilen kare kendiliğinden basılır; hotspot + mekân Wi‑Fi'ı) **planlandı, kodlanmadı**: `memory-bank/planKamera.md` (2026-11-29). Etkinlik akışının üstüne kurulur. Açık sorular (kamera modeli, gelen fotoğraflar etkinlik sonunda silinsin mi, otomatik baskı ayarı) cevaplanmadan ve "başla" denmeden kodlama.
 - Tek örnek kilidi var (`requestSingleInstanceLock`): test için ikinci bir örnek açarken ayrı `--user-data-dir`, `XDG_CACHE_HOME` ve **kısa** `TMPDIR` kullan (uzun TMPDIR'de Chromium soketi SIGTRAP ile çöker), yoksa kullanıcının açık uygulamasının geçici dosyalarını silebilir.
 
 ## Bilinen küçük eksik

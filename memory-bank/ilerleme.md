@@ -62,7 +62,8 @@
       her dosya `sharp.metadata`'ya düşüyordu (349 dosya 14 sn); `electron/jpeg.ts` bölümleri atlayarak boyutu okur,
       dosyalar 6'şar paralel işlenir (349 dosya 0,3 sn).
 
-- [ ] Oturum yedeği ve çökme sonrası kurtarma (plan: `planOturumYedegi.md`; önce açık sorular kullanıcıyla netleşecek).
+- [ ] **Etkinlik akışı** (karşılama ekranı, klasör seçimi etkinlik açılışında, oturum yedeği + çökme kurtarma, etkinlik geçmişi + CSV). Plan ve kararlar: `planEtkinlik.md` (2026-11-29), kodlanmadı.
+- [ ] **Kablosuz kamera** (Wi‑Fi FTP → uygulama, kameradan seçip basma, kamera/yazıcı durumu, hotspot + Wi‑Fi). Plan: `planKamera.md` (2026-11-29), açık sorular bekliyor, kodlanmadı.
 
 - [ ] İsteğe bağlı: Fotoğraf üzerine stüdyo logosu / filigran basma seçeneği.
 - [x] Hafif pozlama / kontrast telafisi ayarı → renk ayarı olarak yapıldı (yukarıda).
