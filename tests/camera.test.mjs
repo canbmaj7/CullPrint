@@ -118,6 +118,25 @@ test('port doluysa anlaşılır hata, sonra düzelir', async () => {
   await service.stop();
 });
 
+test('port değiştirme: doğrulanır, sunucu yeni portta açılır, ayar kalıcı', async () => {
+  const { service, settingsPath } = await makeService();
+  const dir = path.join(work, 'etkinlik-3');
+  fs.mkdirSync(dir);
+  await service.start(dir);
+  await assert.rejects(service.setPort(80), /1024 ile 65535/);
+  const pasv = service.status().settings.passivePorts[0];
+  await assert.rejects(service.setPort(pasv), /pasif/);
+  const port = await freePort();
+  const st = await service.setPort(port);
+  assert.equal(st.running, true);
+  assert.equal(st.settings.port, port);
+  assert.equal(JSON.parse(fs.readFileSync(settingsPath, 'utf8')).port, port);
+  const jpg = path.join(work, 'P.JPG');
+  fs.writeFileSync(jpg, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
+  assert.equal((await curl(['-u', `${st.settings.user}:${st.settings.password}`, '-T', jpg, `ftp://127.0.0.1:${port}/`])).code, 0);
+  await service.stop();
+});
+
 test('kamera kaynaklı etkinlik: klasör açılır, ayar kalıcı, bitirirken sil/sakla', async () => {
   const camRoot = path.join(work, 'CullPrint');
   const store = new EventStore(path.join(work, 'events-a'), () => {});

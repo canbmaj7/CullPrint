@@ -119,6 +119,8 @@ Sunucu tüm ağ arayüzlerinde dinler; bağlantı kartı her arayüzün IP'sini 
   1 kopya, o anki kâğıt/yüzey, masada yapılmış kadraj/renk varsa o, yoksa ortalı; iptal süresi **en az 5 sn**
   (`CAMERA_PRINT_DELAY_SEC`), çubukta "Kameradan baskı isteği". Yazıcı yok/USB yok/hata/kâğıt bitti ise basmaz, uyarır.
   Yalnızca etkinlik ekranı açıkken dinlenir; karşılamadayken gelen kare listeye girer ama sonradan basılmaz.
+  RAW+JPEG kaydında aynı adın ikinci uzantısı 2 dk içinde gelirse basılmaz (`CAMERA_PAIR_WINDOW_MS`).
+- Port doluysa pencereden değiştirilir ("Portu değiştir", 1024–65535, pasif aralık dışında; `setPort`).
 - **Testler:** `tests/camera.test.mjs` (6), `tests/ftpServer.test.mjs` (7). Uçtan uca 15 adım (sanal KWin + sahte CUPS +
   curl) scratchpad'deydi, repoda değil.
 

@@ -43,6 +43,8 @@ const MISSING_FOLDER_POLL_MS = 3000;
 
 // Kameradan gelen baskı isteği en az bu kadar bekler (fotoğrafçı masada değilken yanlış kareyi durdurabilsin)
 const CAMERA_PRINT_DELAY_SEC = 5;
+// RAW+JPEG çiftinin ikinci dosyası bu süre içinde gelirse ayrı baskı sayılmaz (büyük ARW Wi‑Fi'da yavaş gelir)
+const CAMERA_PAIR_WINDOW_MS = 2 * 60 * 1000;
 
 const errorText = (err: unknown) =>
   // Electron, ana süreç hatasını "Error invoking remote method '…': Error: mesaj" olarak sarar
@@ -1294,6 +1296,8 @@ export const App: React.FC = () => {
         : activePrinter.mediaRemaining === 0
           ? 'yazıcıda kâğıt bitti'
           : null;
+  // RAW+JPEG kaydında aynı kare iki dosya (DSC01.ARW + DSC01.JPG) olarak gelir: yalnız ilki basılır
+  const cameraPrintedStemsRef = useRef(new Map<string, { name: string; at: number }>());
   const handleCameraFileRef = useRef<(file: FileItem, resent: boolean, receivedAt: number) => void>(() => {});
   handleCameraFileRef.current = (file, resent, receivedAt) => {
     addFilesToPhotos([file]);
@@ -1308,6 +1312,10 @@ export const App: React.FC = () => {
       setEventInfo(message);
       return;
     }
+    const stem = file.name.replace(/\.[^.]+$/, '').toLowerCase();
+    const previous = cameraPrintedStemsRef.current.get(stem);
+    if (previous && previous.name !== file.name && receivedAt - previous.at < CAMERA_PAIR_WINDOW_MS) return;
+    cameraPrintedStemsRef.current.set(stem, { name: file.name, at: receivedAt });
     schedulePrint(photo, 1, Math.max(printDelaySec, CAMERA_PRINT_DELAY_SEC), true);
   };
   const isCameraEvent = openedEvent?.isCamera ?? false;
@@ -1511,6 +1519,9 @@ export const App: React.FC = () => {
           onChangeAutoPrint={handleChangeCameraAutoPrint}
           onRegeneratePassword={async () => {
             setCameraStatus(await window.electronAPI!.regenerateCameraPassword());
+          }}
+          onSetPort={async (port) => {
+            setCameraStatus(await window.electronAPI!.setCameraPort(port));
           }}
           onClose={() => setIsCameraOpen(false)}
         />

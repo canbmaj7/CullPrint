@@ -9,6 +9,7 @@ interface CameraModalProps {
   autoPrint: CameraAutoPrint | null;
   onChangeAutoPrint: (mode: CameraAutoPrint) => void;
   onRegeneratePassword: () => Promise<void>;
+  onSetPort: (port: number) => Promise<void>;
   onClose: () => void;
 }
 
@@ -57,8 +58,22 @@ export const CameraModal: React.FC<CameraModalProps> = ({
   autoPrint,
   onChangeAutoPrint,
   onRegeneratePassword,
+  onSetPort,
   onClose,
 }) => {
+  const [isEditingPort, setIsEditingPort] = useState(false);
+  const [portDraft, setPortDraft] = useState('');
+  const [portError, setPortError] = useState<string | null>(null);
+  const savePort = async () => {
+    setPortError(null);
+    try {
+      await onSetPort(Number(portDraft));
+      setIsEditingPort(false);
+    } catch (err) {
+      // IPC hata metni: "Error invoking remote method ...: Error: <mesaj>"
+      setPortError(String(err instanceof Error ? err.message : err).replace(/^.*Error: /, ''));
+    }
+  };
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -153,7 +168,48 @@ export const CameraModal: React.FC<CameraModalProps> = ({
               <CopyValue label="Şifre" value={settings.password} />
             </dl>
           )}
+          {isEditingPort && (
+            <form
+              className="camera-port-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void savePort();
+              }}
+            >
+              <label>
+                Yeni port
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={portDraft}
+                  onChange={(e) => setPortDraft(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                  autoFocus
+                />
+              </label>
+              <button type="button" className="secondary-btn small" onClick={() => setIsEditingPort(false)}>
+                Vazgeç
+              </button>
+              <button type="submit" className="secondary-btn small" disabled={!portDraft}>
+                Kaydet
+              </button>
+              {portError && <p className="camera-port-error">{portError}</p>}
+              <p className="camera-note">Yeni port kameradaki sunucu ayarına da girilmeli.</p>
+            </form>
+          )}
           <div className="camera-regenerate">
+            {!isEditingPort && !confirmRegenerate && (
+              <button
+                type="button"
+                className="secondary-btn small"
+                onClick={() => {
+                  setPortDraft(String(settings.port === 2121 ? 2122 : 2121));
+                  setPortError(null);
+                  setIsEditingPort(true);
+                }}
+              >
+                <span>Portu değiştir</span>
+              </button>
+            )}
             {confirmRegenerate ? (
               <>
                 <span>Yeni şifre kameraya yeniden girilmeli.</span>

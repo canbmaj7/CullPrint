@@ -121,6 +121,8 @@ export interface IElectronAPI {
   getCameraStatus: () => Promise<CameraStatus>;
   // Yeni şifre kameraya yeniden girilmelidir
   regenerateCameraPassword: () => Promise<CameraStatus>;
+  // 1024–65535; yeni port kameraya yeniden girilmelidir
+  setCameraPort: (port: number) => Promise<CameraStatus>;
   onCameraStatus: (callback: (status: CameraStatus) => void) => () => void;
   // Kameradan tamamı alınmış kare; resent: aynı kare daha önce alınmıştı (kameradan baskı isteği)
   onCameraFile: (callback: (payload: { file: FileItem; resent: boolean; receivedAt: number }) => void) => () => void;

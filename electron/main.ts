@@ -736,6 +736,7 @@ ipcMain.handle('event-end', async (_event, id: string, options: EventEndOptions 
 });
 ipcMain.handle('camera-status', () => cameraService.status());
 ipcMain.handle('camera-regenerate-password', () => cameraService.regeneratePassword());
+ipcMain.handle('camera-set-port', (_event, port: number) => cameraService.setPort(Number(port)));
 ipcMain.handle('event-list-archive', () => eventStore.listArchive());
 ipcMain.handle('event-export-csv', async (_event, id: string): Promise<string | null> => {
   if (!mainWindow) return null;

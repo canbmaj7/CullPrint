@@ -3206,3 +3206,46 @@ kbd {
 .pending-print-item.from-camera {
   border-color: var(--warning-amber);
 }
+
+.camera-port-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.camera-port-form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.camera-port-form input {
+  width: 90px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+}
+
+.camera-port-error {
+  flex-basis: 100%;
+  color: var(--error-red);
+  font-size: var(--text-sm);
+  text-align: right;
+}
+
+.camera-port-form .camera-note {
+  flex-basis: 100%;
+  margin-top: 0;
+  text-align: right;
+}

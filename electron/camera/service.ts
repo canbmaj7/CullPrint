@@ -166,6 +166,22 @@ export class CameraService {
     return this.status();
   }
 
+  /** Port değişir (ör. 2121 başka programdaysa); çalışan sunucu yeni portla yeniden açılır. Kameraya yeniden girilmeli. */
+  async setPort(port: number): Promise<CameraStatus> {
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Port 1024 ile 65535 arasında olmalı.');
+    const [pmin, pmax] = this.settings.passivePorts;
+    if (port >= pmin && port <= pmax) throw new Error(`Port ${pmin}–${pmax} aralığında olamaz (pasif bağlantılar için ayrılmış).`);
+    this.settings = { ...this.settings, port };
+    this.saveSettings(this.settings);
+    const dir = this.dir;
+    if (dir) {
+      await this.stop();
+      return this.start(dir);
+    }
+    this.emit();
+    return this.status();
+  }
+
   private onActivity(activity: FtpActivity) {
     this.handlers.onActivity?.(activity);
     const { remoteAddress } = activity;
