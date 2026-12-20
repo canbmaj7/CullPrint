@@ -14,46 +14,31 @@ import { QueueDrawer } from './components/QueueDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { PendingPrintBar, type PendingPrint } from './components/PendingPrintBar';
 import { LoadProgressBar, type LoadProgress } from './components/LoadProgressBar';
+import { WelcomeScreen, type WelcomeMessage } from './components/WelcomeScreen';
+import { EndEventModal } from './components/EndEventModal';
+import { EventNotices } from './components/EventNotices';
+import { useEventRecorder, useEventSync } from './hooks/useEventPersistence';
+import {
+  photoKey,
+  type ArchivedEvent,
+  type CurrentEvent,
+  type EventRecord,
+  type EventStartInput,
+} from './utils/event';
 import { FileItem } from './vite-env';
 
-// Fotoğraf başına basılan kopya sayısı kalıcıdır: uygulama kapanıp açılınca ya da klasör yeniden
-// açılınca "Basıldı" rozetleri kaybolup aynı fotoğraf iki kez basılmasın diye.
-const PRINTED_STORAGE_KEY = 'cullprint_printed_counts';
 const PRINT_DELAY_KEY = 'cullprint_print_delay_sec';
 const DEFAULT_PRINT_DELAY_SEC = 2;
 const MAX_PRINT_DELAY_SEC = 10;
 const clampPrintDelay = (value: number) =>
   Number.isFinite(value) ? Math.max(0, Math.min(MAX_PRINT_DELAY_SEC, Math.round(value))) : DEFAULT_PRINT_DELAY_SEC;
 
-// Anahtar dosya yolu DEĞİL, dosyanın kimliğidir: aynı kare SD karttan da diske kopyalanmış hâlinden
-// de açılabilir, kartın bağlanma noktası (ör. /run/media/can/<ETİKET>/) her takılışta değişebilir.
-// Yol kullanılırsa bu durumların her biri ayrı fotoğraf sayılıp rozet kaybolur. Ad + bayt boyutu
-// kopyalamada değişmez; değiştirilme tarihi kopyalarken değişebildiği için anahtara girmez.
-function photoKey(file: { name: string; size: number }): string {
-  return `${file.name}|${file.size}`;
-}
+// Bulunamayan etkinlik klasörü (çıkarılmış kart) bu aralıkla yeniden yoklanır
+const MISSING_FOLDER_POLL_MS = 3000;
 
-function loadPrintedCounts(): Record<string, number> {
-  try {
-    return JSON.parse(localStorage.getItem(PRINTED_STORAGE_KEY) || '{}');
-  } catch {
-    return {};
-  }
-}
-
-function recordPrintedCount(key: string, delta: number): number {
-  const counts = loadPrintedCounts();
-  const next = Math.max(0, (counts[key] || 0) + delta);
-  if (next > 0) {
-    counts[key] = next;
-  } else {
-    delete counts[key];
-  }
-  try {
-    localStorage.setItem(PRINTED_STORAGE_KEY, JSON.stringify(counts));
-  } catch {}
-  return next;
-}
+const errorText = (err: unknown) =>
+  // Electron, ana süreç hatasını "Error invoking remote method '…': Error: mesaj" olarak sarar
+  (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 
 export const App: React.FC = () => {
   const [currentFolder, setCurrentFolder] = useState<string | null>(null);
@@ -62,6 +47,29 @@ export const App: React.FC = () => {
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const dragCounterRef = useRef<number>(0);
+
+  // Etkinlik: 'loading' yalnızca açılışta kayıt okunana dek
+  const [appMode, setAppMode] = useState<'loading' | 'welcome' | 'event'>('loading');
+  const [openedEvent, setOpenedEvent] = useState<{ id: string; name: string } | null>(null);
+  const [isEventReady, setIsEventReady] = useState(false);
+  const [missingFolder, setMissingFolder] = useState<string | null>(null);
+  const [eventInfo, setEventInfo] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isEventMenuOpen, setIsEventMenuOpen] = useState(false);
+  // Açık etkinlik değişince artar: eskisine ait, hâlâ süren yüklemeler sonucunu yeni listeye yazmasın
+  const eventTokenRef = useRef(0);
+  const recorder = useEventRecorder();
+  const { getPhotoState, recordPrintedCount } = recorder;
+  // Karşılama ekranı
+  const [currentEvent, setCurrentEvent] = useState<CurrentEvent>({ event: null, crashed: false, notice: null });
+  const [archivedEvents, setArchivedEvents] = useState<ArchivedEvent[]>([]);
+  const [draftFolder, setDraftFolder] = useState<string | null>(null);
+  const [welcomeMessage, setWelcomeMessage] = useState<WelcomeMessage | null>(null);
+  const [isEventBusy, setIsEventBusy] = useState(false);
+  // Etkinlik bitirme onayı; next doluysa bitince o etkinlik başlatılır
+  const [endDialog, setEndDialog] = useState<{ event: EventRecord; next: EventStartInput | null } | null>(null);
+  const [isEnding, setIsEnding] = useState(false);
+  const [endError, setEndError] = useState<string | null>(null);
 
   // Tema Yönetimi (Dark / Light / Neutral)
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -81,7 +89,7 @@ export const App: React.FC = () => {
     });
   };
 
-  // Baskı kuyruğu yalnızca bu çalıştırmaya aittir (kalıcı saklanmaz; oturum yedeği planı: memory-bank/planOturumYedegi.md).
+  // Kuyruk çekmecesi yalnızca bu çalıştırmaya aittir; kalıcı baskı günlüğü etkinlikte tutulur (hooks/useEventPersistence.ts).
   // Rulo sayacı ise fiziksel ruloyu izlediği için kalıcıdır.
   const [queue, setQueue] = useState<PrintJob[]>([]);
 
@@ -92,9 +100,10 @@ export const App: React.FC = () => {
 
   const [isQueueOpen, setIsQueueOpen] = useState<boolean>(false);
 
-  // Eski sürümlerin kalıcı kuyruk kaydını temizle
+  // Eski sürümlerin kalıcı kuyruk ve "Basıldı" kayıtlarını temizle (ikisi de artık etkinlikte)
   useEffect(() => {
     localStorage.removeItem('cullprint_queue');
+    localStorage.removeItem('cullprint_printed_counts');
   }, []);
 
   useEffect(() => {
@@ -259,7 +268,7 @@ export const App: React.FC = () => {
 
     const interval = setInterval(syncCupsQueue, 3000);
     return () => clearInterval(interval);
-  }, []);
+  }, [recordPrintedCount]);
 
   // 1. Sistemdeki Yazıcıları Yükle ve USB Takılmasını Canlı İzle
   useEffect(() => {
@@ -312,68 +321,54 @@ export const App: React.FC = () => {
     }
   }, [printers, selectedPrinter, isTogglingQueue]);
 
-  // Yardımcı: Fotoğraf listesini güncelleme
-  const addFilesToPhotos = useCallback((newFiles: FileItem[], isAppend = false) => {
-    const printedCounts = loadPrintedCounts();
-    // Eski sürümler yol anahtarıyla kaydediyordu: o kayıtlar ilk açılışta yeni anahtara taşınır
-    let migrated = false;
-    const countOf = (file: FileItem) => {
-      const key = photoKey(file);
-      if (printedCounts[key] === undefined && printedCounts[file.path] !== undefined) {
-        printedCounts[key] = printedCounts[file.path];
-        delete printedCounts[file.path];
-        migrated = true;
-      }
-      return printedCounts[key] || 0;
-    };
-    const newPhotos: PhotoItem[] = newFiles.map((file) => {
-      const printCount = countOf(file);
-      return {
-        ...file,
-        printed: printCount > 0,
-        printCount,
-        cropOffsetX: 0,
-        cropOffsetY: 0,
-        userRotation: 0,
-        orientation: file.orientation ?? 1,
-        width: file.width || 6000,
-        height: file.height || 4000,
-        isLandscape: file.isLandscape ?? ((file.width || 6000) >= (file.height || 4000)),
-      };
-    });
-
-    if (migrated) {
-      try {
-        localStorage.setItem(PRINTED_STORAGE_KEY, JSON.stringify(printedCounts));
-      } catch {}
-    }
-
-    setPhotos((prev) => {
-      const merged = isAppend ? [...prev, ...newPhotos] : newPhotos;
-      const seen = new Set<string>();
-      return merged.filter((p) => {
-        if (seen.has(p.path)) return false;
-        seen.add(p.path);
-        return true;
+  // Yardımcı: dosyaları listeye ekler; etkinlikte kayıtlı kadraj, renk ve baskı bilgisi geri giydirilir
+  const addFilesToPhotos = useCallback(
+    (newFiles: FileItem[], position: 'start' | 'end' = 'end') => {
+      const newPhotos: PhotoItem[] = newFiles.map((file) => {
+        const saved = getPhotoState(file);
+        const printCount = saved.printCount ?? 0;
+        return {
+          ...file,
+          printed: printCount > 0,
+          printCount,
+          cropOffsetX: saved.cropOffsetX ?? 0,
+          cropOffsetY: saved.cropOffsetY ?? 0,
+          userRotation: saved.userRotation ?? 0,
+          fitMode: saved.fitMode,
+          adjust: saved.adjust,
+          orientation: file.orientation ?? 1,
+          width: file.width || 6000,
+          height: file.height || 4000,
+          isLandscape: file.isLandscape ?? ((file.width || 6000) >= (file.height || 4000)),
+        };
       });
-    });
 
-    if (!isAppend) {
-      setSelectedIndex(0);
-    }
-  }, []);
+      setPhotos((prev) => {
+        // Listede zaten olan fotoğrafın nesnesi korunur, yalnızca yeniler eklenir
+        const seen = new Set(prev.map((p) => p.path));
+        const added = newPhotos.filter((p) => {
+          if (seen.has(p.path)) return false;
+          seen.add(p.path);
+          return true;
+        });
+        return position === 'start' ? [...added, ...prev] : [...prev, ...added];
+      });
+    },
+    [getPhotoState]
+  );
 
-  // Seçili klasörü izle: sonradan düşen fotoğraflar listenin sonuna eklenir (seçim ve kuyruk bozulmaz)
+  // Etkinliğin klasörünü izle: sonradan düşen fotoğraflar listenin sonuna eklenir (seçim ve kuyruk bozulmaz)
+  const folderNamesRef = useRef<string[]>([]); // klasör okunduğunda listeye giren adlar; sonrasını izleyici bildirir
   useEffect(() => {
     if (!currentFolder || !window.electronAPI) return;
     const api = window.electronAPI;
-    const unsubscribeNew = api.onFolderNewFiles((files) => addFilesToPhotos(files, true));
+    const unsubscribeNew = api.onFolderNewFiles((files) => addFilesToPhotos(files));
     // Klasörden silinen fotoğraf listede kalmasın (önizleme ve baskı dosyayı bulamaz); seçim aşağıdaki efektle düzelir
     const unsubscribeRemoved = api.onFolderRemovedFiles((paths) => {
       const gone = new Set(paths);
       setPhotos((prev) => prev.filter((p) => !gone.has(p.path)));
     });
-    void api.watchFolder(currentFolder);
+    void api.watchFolder(currentFolder, folderNamesRef.current);
     return () => {
       unsubscribeNew();
       unsubscribeRemoved();
@@ -393,41 +388,16 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // 2. Klasör Seçimi
-  const handleSelectFolder = async () => {
-    if (!window.electronAPI) return;
+  const withLoadProgress = useCallback(async <T,>(label: string, load: () => Promise<T>): Promise<T> => {
+    loadLabelRef.current = label;
+    setLoadProgress({ done: 0, total: 0, label });
     try {
-      const folderPath = await window.electronAPI.selectFolder();
-      if (!folderPath) return;
-
-      setCurrentFolder(folderPath);
-      loadLabelRef.current = 'Klasör yükleniyor';
-      setLoadProgress({ done: 0, total: 0, label: 'Klasör yükleniyor' });
-      const files = await window.electronAPI.readFolder(folderPath);
-      addFilesToPhotos(files, false);
-    } catch (err) {
-      console.error('Klasör açma hatası:', err);
+      return await load();
     } finally {
       loadLabelRef.current = null;
       setLoadProgress(null);
     }
-  };
-
-  // 2.5 Doğrudan Fotoğraf(lar) Ekleme
-  const handleSelectFiles = async () => {
-    if (!window.electronAPI) return;
-    try {
-      loadLabelRef.current = 'Fotoğraflar ekleniyor'; // çubuk ilk ilerleme olayıyla (diyalog kapanınca) görünür
-      const files = await window.electronAPI.selectFiles();
-      if (!files || files.length === 0) return;
-      addFilesToPhotos(files, true);
-    } catch (err) {
-      console.error('Fotoğraf seçme hatası:', err);
-    } finally {
-      loadLabelRef.current = null;
-      setLoadProgress(null);
-    }
-  };
+  }, []);
 
   // 2.6 Drag & Drop (Sürükle - Bırak)
   const handleDragEnter = (e: React.DragEvent) => {
@@ -459,38 +429,38 @@ export const App: React.FC = () => {
     setIsDragOver(false);
     dragCounterRef.current = 0;
 
-    if (!window.electronAPI || !e.dataTransfer.files) return;
+    const api = window.electronAPI;
+    if (!api || !e.dataTransfer.files) return;
+    // Yollar await'ten önce alınır: dataTransfer olaydan sonra boşalır
+    const paths = Array.from(e.dataTransfer.files)
+      .map((file) => api.getFilePath(file))
+      .filter(Boolean);
+    if (paths.length === 0) return;
 
-    const files = Array.from(e.dataTransfer.files);
-    const validExtensions = new Set(['.jpg', '.jpeg', '.png', '.webp', '.arw']);
-    const droppedFiles: FileItem[] = [];
-
-    for (let i = 0; i < files.length; i++) {
-      if (files.length > 3) setLoadProgress({ done: i, total: files.length, label: 'Fotoğraflar ekleniyor' });
-      const file = files[i];
-      const fullPath = window.electronAPI.getFilePath(file);
-      if (fullPath) {
-        const ext = fullPath.substring(fullPath.lastIndexOf('.')).toLowerCase();
-        if (validExtensions.has(ext)) {
-          const info = await window.electronAPI.getFileInfo(fullPath);
-          if (info) {
-            droppedFiles.push(info);
-          } else {
-            droppedFiles.push({
-              name: file.name,
-              path: fullPath,
-              size: file.size,
-              lastModified: file.lastModified,
-            });
-          }
-        }
+    if (appMode !== 'event') {
+      if ((await api.pathKind(paths[0])) === 'dir') {
+        setDraftFolder(paths[0]);
+        setWelcomeMessage(null);
+      } else {
+        setWelcomeMessage({
+          kind: 'error',
+          text: 'Buraya fotoğraf klasörünü bırakın. Tek tek fotoğrafları etkinlik başladıktan sonra ekleyebilirsiniz.',
+        });
       }
+      return;
     }
 
-    setLoadProgress(null);
-    if (droppedFiles.length > 0) {
-      addFilesToPhotos(droppedFiles, true);
+    const token = eventTokenRef.current;
+    const { files } = await withLoadProgress('Fotoğraflar ekleniyor', () => api.loadFiles(paths));
+    if (token !== eventTokenRef.current) return; // bu arada etkinlik değişti
+    if (files.length === 0) {
+      setEventInfo('Bırakılanlar arasında desteklenen fotoğraf yok (JPG, PNG, WebP, ARW).');
+      return;
     }
+    // İzlenen klasördekiler devam ederken zaten okunur; yalnızca dışarıdan eklenenler kaydedilir
+    const extra = files.filter((f) => f.path.slice(0, -f.name.length - 1) !== currentFolder).map((f) => f.path);
+    if (extra.length > 0) recorder.send({ addExtraFiles: extra });
+    addFilesToPhotos(files);
   };
 
   // Filtrelenmiş Fotoğraf Listesi
@@ -669,7 +639,7 @@ export const App: React.FC = () => {
 
       preparingPathsRef.current.add(job.photoPath);
       setPreparingCount((n) => n + 1);
-      setQueue((prev) => [job, ...prev]);
+      setQueue((prev) => [{ ...job, printerName }, ...prev]);
 
       const markCancelled = () => {
         cancelRequestedRef.current.delete(job.id);
@@ -733,7 +703,7 @@ export const App: React.FC = () => {
                   : j
               )
             );
-            // Basıldı rozeti (kalıcı kayıttan)
+            // Basıldı rozeti (etkinlik kaydından)
             const printCount = recordPrintedCount(job.photoKey, job.copies);
             setPhotos((prev) =>
               prev.map((p) => (photoKey(p) === job.photoKey ? { ...p, printed: true, printCount } : p))
@@ -767,7 +737,7 @@ export const App: React.FC = () => {
     },
     // finishName printerCapabilities'e bağlı
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selectedPrinter, printerCapabilities]
+    [selectedPrinter, printerCapabilities, recordPrintedCount]
   );
 
   const handlePrint = useCallback(() => {
@@ -884,7 +854,7 @@ export const App: React.FC = () => {
         return next;
       });
     }
-  }, []);
+  }, [recordPrintedCount]);
 
   const handleCancelAll = useCallback(() => {
     queueRef.current
@@ -919,6 +889,8 @@ export const App: React.FC = () => {
   // 5. Global Klavye Kısayolları
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Karşılama ekranı, etkinlik menüsü ve bitirme penceresi kendi tuşlarını yönetir: Enter/Space baskı başlatmasın
+      if (appMode !== 'event' || isEventMenuOpen || endDialog) return;
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA') {
         return;
@@ -1042,6 +1014,9 @@ export const App: React.FC = () => {
     isQueueOpen,
     isSettingsOpen,
     cancelPendingPrint,
+    appMode,
+    isEventMenuOpen,
+    endDialog,
   ]);
 
   // İstatistikler
@@ -1051,6 +1026,232 @@ export const App: React.FC = () => {
     () => queue.filter((j) => j.status === 'printing' || j.status === 'queued').length,
     [queue]
   );
+
+  // 6. Etkinlik
+  useEventSync(recorder, {
+    photos,
+    queue,
+    selectedKey: currentPhoto ? photoKey(currentPhoto) : undefined,
+    filterMode,
+    isReady: isEventReady,
+    isFolderMissing: missingFolder !== null,
+    finishName,
+  });
+
+  useEffect(() => window.electronAPI?.onEventSaveStatus(setSaveError), []);
+
+  const refreshWelcome = useCallback(async () => {
+    if (!window.electronAPI) return;
+    const [current, archive] = await Promise.all([
+      window.electronAPI.getCurrentEvent(),
+      window.electronAPI.listArchivedEvents(),
+    ]);
+    setCurrentEvent(current);
+    setArchivedEvents(archive);
+  }, []);
+
+  useEffect(() => {
+    refreshWelcome()
+      .catch((err) => setWelcomeMessage({ kind: 'error', text: `Etkinlikler okunamadı: ${errorText(err)}` }))
+      .finally(() => setAppMode('welcome'));
+  }, [refreshWelcome]);
+
+  // Klasörü okur ve izlemeyi başlatır; klasör yoksa etkinlik bozulmaz, gelmesi beklenir
+  const loadEventFolder = useCallback(
+    async (folder: string): Promise<FileItem[]> => {
+      const token = eventTokenRef.current;
+      const files = await window.electronAPI!.readFolder(folder);
+      if (token !== eventTokenRef.current) return [];
+      if (!files) {
+        setCurrentFolder(null);
+        setMissingFolder(folder);
+        return [];
+      }
+      folderNamesRef.current = files.map((f) => f.name);
+      setMissingFolder(null);
+      setCurrentFolder(folder);
+      return files;
+    },
+    []
+  );
+
+  const closeOpenedEvent = useCallback(() => {
+    eventTokenRef.current++;
+    recorder.detach();
+    setOpenedEvent(null);
+    setIsEventReady(false);
+    setCurrentFolder(null);
+    setMissingFolder(null);
+    setEventInfo(null);
+    setPhotos([]);
+    setQueue([]);
+    setSelectedIndex(0);
+    setFilterMode('all');
+    setCopies(1);
+    setLastPrintStatus(null);
+    setIsQueueOpen(false);
+    setIsSettingsOpen(false);
+  }, [recorder]);
+
+  const openEvent = useCallback(
+    async (record: EventRecord) => {
+      const api = window.electronAPI!;
+      closeOpenedEvent();
+      const token = eventTokenRef.current;
+      recorder.attach(record);
+      setOpenedEvent({ id: record.id, name: record.name });
+      setFilterMode(record.view.filterMode ?? 'all');
+      setWelcomeMessage(null);
+      setAppMode('event');
+      try {
+        await withLoadProgress('Fotoğraflar yükleniyor', async () => {
+          const folderFiles = record.folderPath ? await loadEventFolder(record.folderPath) : [];
+          const extra = record.extraFiles.length > 0 ? await api.loadFiles(record.extraFiles) : { files: [], missing: 0 };
+          if (token !== eventTokenRef.current) return;
+          const files = [...folderFiles, ...extra.files];
+          // Kaldığı fotoğraf seçili açılır (seçim, liste değişince viewedPathRef'i izler)
+          const selected = files.find((f) => photoKey(f) === record.view.selectedKey);
+          if (selected) viewedPathRef.current = selected.path;
+          addFilesToPhotos(files, 'start');
+          if (extra.missing > 0) {
+            setEventInfo(`Etkinliğe eklenmiş ${extra.missing} fotoğraf yerinde yok. Ayarları kayıtlı, dosyalar dönünce uygulanır.`);
+          }
+        });
+      } catch (err) {
+        console.error('Etkinlik fotoğrafları yüklenemedi:', err);
+        if (token === eventTokenRef.current) setEventInfo(`Fotoğraflar yüklenemedi: ${errorText(err)}`);
+      }
+      if (token === eventTokenRef.current) setIsEventReady(true);
+    },
+    [closeOpenedEvent, recorder, withLoadProgress, loadEventFolder, addFilesToPhotos]
+  );
+
+  // Kayıp klasör: kart takılınca kendiliğinden yüklenir; yol değiştiyse kullanıcı yenisini gösterir
+  const isRetryingFolderRef = useRef(false);
+  const retryMissingFolder = useCallback(
+    async (folder: string) => {
+      if (!window.electronAPI || isRetryingFolderRef.current) return;
+      isRetryingFolderRef.current = true;
+      const token = eventTokenRef.current;
+      try {
+        if ((await window.electronAPI.pathKind(folder)) !== 'dir' || token !== eventTokenRef.current) return;
+        const files = await withLoadProgress('Fotoğraflar yükleniyor', () => loadEventFolder(folder));
+        if (token === eventTokenRef.current) addFilesToPhotos(files, 'start');
+      } finally {
+        isRetryingFolderRef.current = false;
+      }
+    },
+    [withLoadProgress, loadEventFolder, addFilesToPhotos]
+  );
+  useEffect(() => {
+    if (!missingFolder || !isEventReady) return;
+    const interval = setInterval(() => void retryMissingFolder(missingFolder), MISSING_FOLDER_POLL_MS);
+    return () => clearInterval(interval);
+  }, [missingFolder, isEventReady, retryMissingFolder]);
+
+  const handleReplaceMissingFolder = async () => {
+    const token = eventTokenRef.current;
+    const folder = await window.electronAPI?.selectFolder();
+    if (!folder || token !== eventTokenRef.current) return;
+    recorder.send({ folderPath: folder }, true);
+    setMissingFolder(folder);
+    await retryMissingFolder(folder);
+  };
+
+  const handleChooseDraftFolder = async () => {
+    const folder = await window.electronAPI?.selectFolder();
+    if (folder) setDraftFolder(folder);
+  };
+
+  // Karşılama ekranındaki işlemler: aynı anda tek işlem, hata kullanıcıya gösterilir
+  const runEventAction = async (failure: string, action: () => Promise<void>) => {
+    if (isEventBusy) return;
+    setIsEventBusy(true);
+    try {
+      await action();
+    } catch (err) {
+      console.error(failure, err);
+      setWelcomeMessage({ kind: 'error', text: `${failure}: ${errorText(err)}` });
+    } finally {
+      setIsEventBusy(false);
+    }
+  };
+
+  const startEvent = async (input: EventStartInput) => {
+    const record = await window.electronAPI!.startEvent(input);
+    setDraftFolder(null);
+    void openEvent(record);
+  };
+
+  const requestEndEvent = async (next: EventStartInput | null) => {
+    setIsEventMenuOpen(false);
+    const { event } = await window.electronAPI!.getCurrentEvent();
+    if (!event) return;
+    setEndError(null);
+    setEndDialog({ event, next });
+  };
+
+  const handleStartEvent = (input: EventStartInput) =>
+    runEventAction('Etkinlik başlatılamadı', () =>
+      currentEvent.event ? requestEndEvent(input) : startEvent(input)
+    );
+
+  const handleContinueEvent = () =>
+    runEventAction('Etkinlik açılamadı', async () => {
+      if (openedEvent && openedEvent.id === currentEvent.event?.id) {
+        setWelcomeMessage(null);
+        setAppMode('event');
+        return;
+      }
+      void openEvent(await window.electronAPI!.resumeEvent());
+    });
+
+  const handleGoWelcome = () => {
+    setIsEventMenuOpen(false);
+    setIsQueueOpen(false);
+    setIsSettingsOpen(false);
+    void runEventAction('Etkinlikler okunamadı', refreshWelcome).then(() => setAppMode('welcome'));
+  };
+
+  const handleConfirmEnd = async () => {
+    if (!endDialog || isEnding || activePrintCount > 0) return;
+    setIsEnding(true);
+    setEndError(null);
+    try {
+      const ended = await window.electronAPI!.endEvent(endDialog.event.id);
+      const { next } = endDialog;
+      closeOpenedEvent();
+      setEndDialog(null);
+      setAppMode('welcome');
+      setWelcomeMessage({ kind: 'success', text: `${ended.name} bitti ve geçmişe kaydedildi.` });
+      await refreshWelcome();
+      if (next) await startEvent(next);
+    } catch (err) {
+      console.error('Etkinlik bitirilemedi:', err);
+      const text = errorText(err);
+      setEndError(`İşlem tamamlanamadı: ${text}`);
+      setWelcomeMessage({ kind: 'error', text: `İşlem tamamlanamadı: ${text}` });
+    } finally {
+      setIsEnding(false);
+    }
+  };
+
+  const handleExportCsv = (id: string) =>
+    runEventAction('CSV kaydedilemedi', async () => {
+      const saved = await window.electronAPI!.exportEventCsv(id);
+      if (saved) setWelcomeMessage({ kind: 'success', text: `Baskı listesi kaydedildi: ${saved}` });
+    });
+
+  // Bitirmeyi engelleyen baskılar: iptal süresindekiler, hazırlananlar, yazıcı kuyruğundakiler
+  const activePrintCount = pendingPrints.length + activeJobCount;
+  // Bitirme penceresi açıkken biten/iptal edilen iş özete yansısın
+  const isEndDialogOpen = endDialog !== null;
+  useEffect(() => {
+    if (!isEndDialogOpen) return;
+    void window.electronAPI?.getCurrentEvent().then(({ event }) => {
+      if (event) setEndDialog((prev) => (prev && prev.event.id === event.id ? { ...prev, event } : prev));
+    });
+  }, [isEndDialogOpen, queue]);
 
   return (
     <div
@@ -1064,103 +1265,154 @@ export const App: React.FC = () => {
       {isDragOver && (
         <div className="drag-drop-overlay">
           <UploadCloud size={64} className="drag-drop-icon" />
-          <span className="drag-drop-title">Fotoğrafları Buraya Bırakın</span>
-          <span className="drag-drop-subtitle">Tek veya çoklu fotoğraflar anında listeye eklenecek</span>
+          <span className="drag-drop-title">
+            {appMode === 'event' ? 'Fotoğrafları Buraya Bırakın' : 'Fotoğraf Klasörünü Buraya Bırakın'}
+          </span>
+          <span className="drag-drop-subtitle">
+            {appMode === 'event' ? 'Fotoğraflar ya da klasörler etkinliğe eklenecek' : 'Yeni etkinliğin klasörü olacak'}
+          </span>
         </div>
       )}
 
-      {/* Üst Bar */}
-      <Header
-        currentFolder={currentFolder}
-        totalCount={photos.length}
-        printedCount={printedCount}
-        unprintedCount={unprintedCount}
-        filterMode={filterMode}
-        theme={theme}
-        activeJobCount={activeJobCount}
-        onSelectFolder={handleSelectFolder}
-        onSelectFiles={handleSelectFiles}
-        onToggleTheme={toggleTheme}
-        onFilterChange={(mode) => {
-          setFilterMode(mode);
-          setSelectedIndex(0);
-        }}
-        onToggleQueue={() => setIsQueueOpen((prev) => !prev)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-      />
+      {appMode === 'welcome' && (
+        <WelcomeScreen
+          current={currentEvent}
+          archive={archivedEvents}
+          printer={printers.find((p) => p.name === selectedPrinter)}
+          isBusy={isEventBusy || isEnding}
+          message={welcomeMessage}
+          onDismissMessage={() => setWelcomeMessage(null)}
+          folderPath={draftFolder}
+          onChooseFolder={handleChooseDraftFolder}
+          onClearFolder={() => setDraftFolder(null)}
+          onContinue={handleContinueEvent}
+          onEnd={() => void runEventAction('Etkinlik bitirilemedi', () => requestEndEvent(null))}
+          onStart={handleStartEvent}
+          onExportCsv={handleExportCsv}
+        />
+      )}
 
-      {/* Ana Gövde (Orta Kadraj + Sağ Yazıcı Paneli) */}
-      <div className="app-main-layout">
-        <main className="stage-area">
-          <CropViewer
-            photo={currentPhoto}
-            mediaSize={printerSettings.mediaSize}
-            fitMode={currentFitMode}
-            onRotate={handleRotate}
-            onAdjustCrop={handleAdjustCrop}
-            onResetCrop={handleResetCrop}
-            onToggleFit={handleToggleFit}
-          />
-        </main>
-
-        <PrinterSidebar
-          printers={printers}
-          selectedPrinter={selectedPrinter}
-          onSelectPrinter={setSelectedPrinter}
-          finish={printerSettings.finishValue || finish}
-          onChangeFinish={(val) => {
-            setFinish(val);
-            setPrinterSettings((prev) => ({ ...prev, finishValue: val }));
+      {appMode === 'event' && (
+        <>
+        {/* Üst Bar */}
+        <Header
+          eventName={openedEvent?.name ?? ''}
+          isEventMenuOpen={isEventMenuOpen}
+          onToggleEventMenu={setIsEventMenuOpen}
+          onGoWelcome={handleGoWelcome}
+          onEndEvent={() => void runEventAction('Etkinlik bitirilemedi', () => requestEndEvent(null))}
+          currentFolder={currentFolder}
+          totalCount={photos.length}
+          printedCount={printedCount}
+          unprintedCount={unprintedCount}
+          filterMode={filterMode}
+          theme={theme}
+          activeJobCount={activeJobCount}
+          onToggleTheme={toggleTheme}
+          onFilterChange={(mode) => {
+            setFilterMode(mode);
+            setSelectedIndex(0);
           }}
-          copies={copies}
-          onChangeCopies={setCopies}
-          preparingCount={preparingCount}
-          onPrint={handlePrint}
-          hasPhoto={Boolean(currentPhoto)}
-          lastPrintStatus={lastPrintStatus}
-          currentSettings={printerSettings}
-          capabilities={printerCapabilities}
+          onToggleQueue={() => setIsQueueOpen((prev) => !prev)}
           onOpenSettings={() => setIsSettingsOpen(true)}
-          onToggleQueue={handleToggleQueue}
-          cupsJobProblem={cupsJobProblem}
-          isTogglingQueue={isTogglingQueue}
-          adjust={currentPhoto?.adjust ?? NEUTRAL_ADJUST}
-          onAdjustChange={handleAdjustChange}
-          onResetAdjust={handleResetAdjust}
-          onApplyAdjustToAll={handleApplyAdjustToAll}
         />
-      </div>
 
-      {/* Alt Şerit (Küçük Resim Galerisi) */}
-      <footer className="app-footer">
-        <Filmstrip
-          photos={filteredPhotos}
-          selectedIndex={selectedIndex}
-          onSelect={(idx) => setSelectedIndex(idx)}
+        <EventNotices
+          missingFolder={missingFolder}
+          onRetryFolder={() => missingFolder && void retryMissingFolder(missingFolder)}
+          onChooseFolder={() => void handleReplaceMissingFolder()}
+          saveError={saveError}
+          info={eventInfo}
+          onDismissInfo={() => setEventInfo(null)}
         />
-      </footer>
 
-      {/* Baskı Kuyruğu Çekmecesi (Slide-Over Drawer) */}
-      <QueueDrawer
-        isOpen={isQueueOpen}
-        onClose={() => setIsQueueOpen(false)}
-        queue={queue}
-        onCancelJob={handleCancelJob}
-        cancellingJobIds={cancellingJobIds}
-        onReprintJob={handleReprintJob}
-        onClearHistory={handleClearHistory}
-        onCancelAll={handleCancelAll}
-        rollPrintsCount={rollPrintsCount}
-        onResetRoll={handleResetRoll}
-        rollCapacity={rollCapacity}
-        onChangeRollCapacity={handleChangeRollCapacity}
-        paperLabel={formatPaperSize(printerSettings.mediaSize)}
-        printerMediaRemaining={printers.find((p) => p.name === selectedPrinter)?.mediaRemaining}
-        printerMarkerLevel={printers.find((p) => p.name === selectedPrinter)?.markerLevel}
-      />
+        {/* Ana Gövde (Orta Kadraj + Sağ Yazıcı Paneli) */}
+        <div className="app-main-layout">
+          <main className="stage-area">
+            <CropViewer
+              photo={currentPhoto}
+              mediaSize={printerSettings.mediaSize}
+              fitMode={currentFitMode}
+              onRotate={handleRotate}
+              onAdjustCrop={handleAdjustCrop}
+              onResetCrop={handleResetCrop}
+              onToggleFit={handleToggleFit}
+            />
+          </main>
+
+          <PrinterSidebar
+            printers={printers}
+            selectedPrinter={selectedPrinter}
+            onSelectPrinter={setSelectedPrinter}
+            finish={printerSettings.finishValue || finish}
+            onChangeFinish={(val) => {
+              setFinish(val);
+              setPrinterSettings((prev) => ({ ...prev, finishValue: val }));
+            }}
+            copies={copies}
+            onChangeCopies={setCopies}
+            preparingCount={preparingCount}
+            onPrint={handlePrint}
+            hasPhoto={Boolean(currentPhoto)}
+            lastPrintStatus={lastPrintStatus}
+            currentSettings={printerSettings}
+            capabilities={printerCapabilities}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            onToggleQueue={handleToggleQueue}
+            cupsJobProblem={cupsJobProblem}
+            isTogglingQueue={isTogglingQueue}
+            adjust={currentPhoto?.adjust ?? NEUTRAL_ADJUST}
+            onAdjustChange={handleAdjustChange}
+            onResetAdjust={handleResetAdjust}
+            onApplyAdjustToAll={handleApplyAdjustToAll}
+          />
+        </div>
+
+        {/* Alt Şerit (Küçük Resim Galerisi) */}
+        <footer className="app-footer">
+          <Filmstrip
+            photos={filteredPhotos}
+            selectedIndex={selectedIndex}
+            onSelect={(idx) => setSelectedIndex(idx)}
+          />
+        </footer>
+
+        {/* Baskı Kuyruğu Çekmecesi (Slide-Over Drawer) */}
+        <QueueDrawer
+          isOpen={isQueueOpen}
+          onClose={() => setIsQueueOpen(false)}
+          queue={queue}
+          onCancelJob={handleCancelJob}
+          cancellingJobIds={cancellingJobIds}
+          onReprintJob={handleReprintJob}
+          onClearHistory={handleClearHistory}
+          onCancelAll={handleCancelAll}
+          rollPrintsCount={rollPrintsCount}
+          onResetRoll={handleResetRoll}
+          rollCapacity={rollCapacity}
+          onChangeRollCapacity={handleChangeRollCapacity}
+          paperLabel={formatPaperSize(printerSettings.mediaSize)}
+          printerMediaRemaining={printers.find((p) => p.name === selectedPrinter)?.mediaRemaining}
+          printerMarkerLevel={printers.find((p) => p.name === selectedPrinter)?.markerLevel}
+        />
+
+        </>
+      )}
 
       <LoadProgressBar progress={loadProgress} />
       <PendingPrintBar items={pendingPrints} onCancel={cancelPendingPrint} />
+
+      {endDialog && (
+        <EndEventModal
+          event={endDialog.event}
+          activeCount={activePrintCount}
+          startsNext={endDialog.next !== null}
+          isEnding={isEnding}
+          error={endError}
+          onConfirm={() => void handleConfirmEnd()}
+          onCancel={() => setEndDialog(null)}
+        />
+      )}
 
       {/* Yazıcı Ayarları Modalı */}
       <SettingsModal

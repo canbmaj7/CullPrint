@@ -1,6 +1,10 @@
 # Plan: Etkinlik Akışı (karşılama ekranı + oturum yedeği + çökme kurtarma)
 
-> **Durum:** Yalnızca plan, kodlanmadı (2026-11-29). Kullanıcı kararları aşağıda; kodlamaya "başla" denince geçilir.
+> **Durum:** KODLANDI (2026-12-20, dal `feat/etkinlik-akisi`). Planla farkları: fotoğraf kimliği yol değil `photoKey`
+> (ad + boyut; kart başka yola bağlansa da ayar korunur, değişen dosya yeni fotoğraf sayılır); seçili fotoğraf `view.selectedKey`
+> ile saklanır; kayıp klasör için "Tekrar Dene"nin yanında 3 sn'lik kendiliğinden yoklama ve "Başka Klasör Seç" eklendi;
+> arayüz süreci çökerse pencere kendiliğinden yeniden yüklenir. Açık sorular öneriyle kapandı (klasörsüz başlatma serbest,
+> ad yalnızca etikette, geçmiş sınırsız ve listede son 20 + "Tümünü göster").
 > Bu plan `planOturumYedegi.md`'nin yerini alır: oradaki "oturum" burada **etkinlik** oldu ve açık soruların hepsi
 > cevaplandı. Teknik ayrıntılar (atomik yazma, kurtarma akışı) oradan alınıp güncellendi.
 

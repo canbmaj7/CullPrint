@@ -9,7 +9,9 @@ import { renderPrintRasterFile, type RasterRequest } from './raster';
 import { RAW_EXTENSIONS, resolveImageSource } from './raw';
 import { readShotInfo } from './shot';
 import { readJpegDimensions } from './jpeg';
+import { EventStore } from './events';
 import type { PrintRequest } from './print/types';
+import type { EventPatch, EventStartInput } from '../src/utils/event';
 
 // sharp (libvips) opsiyonel: yüklenemezse platformun yerel küçük resim API'sine, o da yoksa orijinale düşülür
 let sharpModule: typeof import('sharp') | null | undefined;
@@ -196,6 +198,16 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null;
 
+// Süren ve biten etkinlikler (fotoğraf kopyalanmaz; yalnızca ayarlar ve baskı günlüğü)
+const eventStore = new EventStore(path.join(app.getPath('userData'), 'events'), (error) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('event-save-status', error);
+});
+
+// Arayüz süreci çökerse beyaz ekranda kalma: kayıt korunur, pencere karşılama ekranıyla yeniden açılır.
+// Açılır açılmaz yine çökerse sonsuz döngüye girme.
+const RENDERER_RELOAD_MIN_MS = 15000;
+let lastRendererReload = 0;
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -228,6 +240,18 @@ function createWindow() {
 
   // Remove default menu for maximum workspace & clean look
   mainWindow.setMenuBarVisibility(false);
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit') return;
+    console.error('Arayüz süreci kapandı:', details.reason);
+    eventStore.markRendererGone();
+    stopFolderWatch();
+    if (Date.now() - lastRendererReload < RENDERER_RELOAD_MIN_MS) return;
+    lastRendererReload = Date.now();
+    mainWindow?.webContents.reload();
+  });
+  // Windows oturumu kapanırken will-quit gelmez
+  mainWindow.on('session-end', () => eventStore.closeSync());
 }
 
 // Tek örnek: ikinci açılış mevcut pencereyi öne getirir. Geçici dosya temizliği başka bir örneğin
@@ -241,7 +265,23 @@ if (!hasInstanceLock) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   });
-  app.on('will-quit', removeTempFiles);
+  // Etkinlik kaydı eşzamansız yazılır: kapanış, son hâl ve "düzgün kapandı" işareti diske inene dek bekletilir
+  let eventsClosed = false;
+  app.on('will-quit', (event) => {
+    if (!eventsClosed) {
+      event.preventDefault();
+      void eventStore
+        .close()
+        .catch((err) => console.error('Etkinlik kapanışta kaydedilemedi:', err))
+        .finally(() => {
+          eventsClosed = true;
+          // Bekleyen kayıt yoksa buraya will-quit daha bitmeden gelinir; o anda çağrılan quit yok sayılır
+          setImmediate(() => app.quit());
+        });
+      return;
+    }
+    removeTempFiles();
+  });
 }
 
 app.whenReady().then(() => {
@@ -250,6 +290,11 @@ app.whenReady().then(() => {
   removeTempFiles();
   fs.mkdirSync(THUMB_CACHE_DIR, { recursive: true });
   fs.mkdirSync(SPOOL_DIR, { recursive: true });
+  try {
+    eventStore.load();
+  } catch (err) {
+    console.error('Etkinlik dizini açılamadı:', err); // etkinlik başlatılırken kullanıcıya hata gösterilir
+  }
 
   // Register 'media://' protocol handler with direct fs reading
   protocol.handle('media', async (request) => {
@@ -393,60 +438,6 @@ ipcMain.handle('select-folder', async () => {
   return result.filePaths[0];
 });
 
-// 1.5. Select Multiple Files Dialog (Doğrudan Fotoğraf Ekleme)
-ipcMain.handle('select-files', async (event) => {
-  if (!mainWindow) return [];
-  const result = await dialog.showOpenDialog(mainWindow, {
-    properties: ['openFile', 'multiSelections'],
-    title: 'Fotoğraf Seçin (Tek veya Çoklu)',
-    filters: [
-      { name: 'Fotoğraflar', extensions: ['jpg', 'jpeg', 'png', 'webp', 'arw', 'JPG', 'JPEG', 'PNG', 'ARW'] },
-    ],
-  });
-  if (result.canceled || result.filePaths.length === 0) return [];
-
-  const files = [];
-  const progress = makeProgressReporter(event.sender, result.filePaths.length);
-  progress.start();
-  for (const filePath of result.filePaths) {
-    try {
-      const stat = await fs.promises.stat(filePath);
-      const meta = await parseImageInfo(filePath);
-      files.push({
-        name: path.basename(filePath),
-        path: filePath,
-        size: stat.size,
-        lastModified: stat.mtimeMs,
-        ...meta,
-      });
-    } catch (e) {
-      console.error('Dosya okunamadı:', filePath, e);
-    }
-    progress.step();
-  }
-  progress.finish();
-  return files;
-});
-
-// 1.8. Get Single File Info (Drag & Drop için)
-ipcMain.handle('get-file-info', async (_event, filePath: string) => {
-  try {
-    if (!fs.existsSync(filePath)) return null;
-    const stat = await fs.promises.stat(filePath);
-    const meta = await parseImageInfo(filePath);
-    return {
-      name: path.basename(filePath),
-      path: filePath,
-      size: stat.size,
-      lastModified: stat.mtimeMs,
-      ...meta,
-    };
-  } catch (err) {
-    console.error('get-file-info hatası:', filePath, err);
-    return null;
-  }
-});
-
 // 2. Read Folder for Images
 // Yükleme ilerlemesi: arayüzde klasör/dosya yüklenirken çubuk gösterilir ('load-progress')
 const LOAD_CONCURRENCY = 6;
@@ -470,47 +461,71 @@ function makeProgressReporter(sender: Electron.WebContents, total: number) {
   };
 }
 
+// EXIF/boyut okuma ve ARW'den gömülü JPEG çıkarma birkaç dosya paralel yürür; sonuç verilen sıradadır
+async function loadImageFiles(sender: Electron.WebContents, paths: string[]) {
+  const total = paths.length;
+  const progress = makeProgressReporter(sender, total);
+  const files: (Record<string, unknown> | undefined)[] = new Array(total);
+  let next = 0;
+  progress.start();
+  const worker = async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= total) return;
+      const fullPath = paths[i];
+      try {
+        const stat = await fs.promises.stat(fullPath);
+        const meta = await parseImageInfo(fullPath);
+        files[i] = { name: path.basename(fullPath), path: fullPath, size: stat.size, lastModified: stat.mtimeMs, ...meta };
+      } catch (err) {
+        console.warn('Dosya atlandı:', fullPath, err); // bozuk/silinmiş tek dosya tüm klasörü düşürmesin
+      }
+      progress.step();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LOAD_CONCURRENCY, total) }, worker));
+  progress.finish();
+  return files.filter((f): f is Record<string, unknown> => Boolean(f));
+}
+
+async function listFolderPaths(folderPath: string): Promise<string[]> {
+  const names = await listImageNames(folderPath);
+  // Sort naturally by file name (e.g. IMG_0001, IMG_0002)
+  names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+  return names.map((name) => path.join(folderPath, name));
+}
+
+async function pathKind(target: string): Promise<'dir' | 'file' | 'missing'> {
+  try {
+    return (await fs.promises.stat(target)).isDirectory() ? 'dir' : 'file';
+  } catch {
+    return 'missing';
+  }
+}
+
+ipcMain.handle('path-kind', (_event, target: string) => pathKind(target));
+
+// Klasör okunamıyorsa (kart çıkarılmış) null döner; boş klasörle karışmasın
 ipcMain.handle('read-folder', async (event, folderPath: string) => {
   try {
-    if (!fs.existsSync(folderPath)) return [];
-
-    const entries = await fs.promises.readdir(folderPath, { withFileTypes: true });
-    const names = entries
-      .filter((e) => e.isFile() && IMAGE_EXTENSIONS.has(path.extname(e.name).toLowerCase()))
-      .map((e) => e.name);
-
-    // EXIF/boyut okuma ve ARW'den gömülü JPEG çıkarma birkaç dosya paralel yürür; sıra sonda ada göre kurulur
-    const total = names.length;
-    const progress = makeProgressReporter(event.sender, total);
-    const files: (Record<string, unknown> | undefined)[] = new Array(total);
-    let next = 0;
-    progress.start();
-    const worker = async () => {
-      for (;;) {
-        const i = next++;
-        if (i >= total) return;
-        const fullPath = path.join(folderPath, names[i]);
-        try {
-          const stat = await fs.promises.stat(fullPath);
-          const meta = await parseImageInfo(fullPath);
-          files[i] = { name: names[i], path: fullPath, size: stat.size, lastModified: stat.mtimeMs, ...meta };
-        } catch (err) {
-          console.warn('Dosya atlandı:', fullPath, err); // bozuk/silinmiş tek dosya tüm klasörü düşürmesin
-        }
-        progress.step();
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(LOAD_CONCURRENCY, total) }, worker));
-    progress.finish();
-
-    const result = files.filter((f): f is Record<string, unknown> => Boolean(f)) as { name: string }[];
-    // Sort naturally by file name (e.g. IMG_0001, IMG_0002)
-    result.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-    return result;
+    return await loadImageFiles(event.sender, await listFolderPaths(folderPath));
   } catch (err) {
     console.error('Klasör okuma hatası:', err);
-    return [];
+    return null;
   }
+});
+
+// Sürükle-bırak ve etkinliğe önceden eklenmiş dosyalar: klasör verilirse içindeki fotoğraflar açılır
+ipcMain.handle('load-files', async (event, paths: string[]) => {
+  const expanded: string[] = [];
+  let missing = 0;
+  for (const target of paths) {
+    const kind = await pathKind(target);
+    if (kind === 'missing') missing++;
+    else if (kind === 'dir') expanded.push(...(await listFolderPaths(target).catch(() => [])));
+    else if (IMAGE_EXTENSIONS.has(path.extname(target).toLowerCase())) expanded.push(target);
+  }
+  return { files: await loadImageFiles(event.sender, [...new Set(expanded)]), missing };
 });
 
 // 2b. Klasör izleme: seçili klasöre sonradan düşen fotoğraflar listeye eklenir, silinenler listeden çıkar.
@@ -531,14 +546,10 @@ async function listImageNames(folderPath: string): Promise<string[]> {
     .map((e) => e.name);
 }
 
-ipcMain.handle('watch-folder', async (_event, folderPath: string) => {
+// knownNames: arayüzün listeye aldığı dosyalar; klasör okunurken düşen kare arada kaybolmasın
+ipcMain.handle('watch-folder', async (_event, folderPath: string, knownNames: string[]) => {
   stopFolderWatch();
-  let known: Set<string>;
-  try {
-    known = new Set(await listImageNames(folderPath));
-  } catch {
-    return false;
-  }
+  const known = new Set(knownNames);
   const lastSize = new Map<string, number>(); // yazılmakta olabilecek dosyaların önceki yoklamadaki boyutu
   const missingPolls = new Map<string, number>(); // bilinen dosyanın art arda kaç yoklamadır görünmediği
   let busy = false;
@@ -663,3 +674,25 @@ ipcMain.handle('set-printer-enabled', (_event, printerName: string, enabled: boo
 );
 ipcMain.handle('get-job-state', (_event, jobId: string) => printBackend.getJobState(jobId));
 ipcMain.handle('get-cups-queue', () => printBackend.getQueue());
+
+// 9. Etkinlikler (electron/events.ts)
+ipcMain.handle('event-get-current', () => eventStore.getCurrent());
+ipcMain.handle('event-start', (_event, input: EventStartInput) => eventStore.start(input));
+ipcMain.handle('event-resume', () => eventStore.resume());
+ipcMain.handle('event-update', (_event, id: string, patch: EventPatch, immediate: boolean) =>
+  eventStore.update(id, patch, immediate)
+);
+ipcMain.handle('event-end', (_event, id: string) => eventStore.end(id));
+ipcMain.handle('event-list-archive', () => eventStore.listArchive());
+ipcMain.handle('event-export-csv', async (_event, id: string): Promise<string | null> => {
+  if (!mainWindow) return null;
+  const { fileName, content } = await eventStore.exportCsv(id);
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Baskı Listesini Kaydet (CSV)',
+    defaultPath: path.join(app.getPath('documents'), fileName),
+    filters: [{ name: 'CSV (Excel)', extensions: ['csv'] }],
+  });
+  if (result.canceled || !result.filePath) return null;
+  await fs.promises.writeFile(result.filePath, content, 'utf8');
+  return result.filePath;
+});

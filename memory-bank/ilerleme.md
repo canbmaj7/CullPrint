@@ -62,7 +62,13 @@
       her dosya `sharp.metadata`'ya düşüyordu (349 dosya 14 sn); `electron/jpeg.ts` bölümleri atlayarak boyutu okur,
       dosyalar 6'şar paralel işlenir (349 dosya 0,3 sn).
 
-- [ ] **Etkinlik akışı** (karşılama ekranı, klasör seçimi etkinlik açılışında, oturum yedeği + çökme kurtarma, etkinlik geçmişi + CSV). Plan ve kararlar: `planEtkinlik.md` (2026-11-29), kodlanmadı.
+- [x] **Etkinlik akışı (2026-12-20):** karşılama ekranı (devam et / yeni etkinlik / geçmiş + CSV, yazıcı durumu),
+      etkinlik menüsü (karşılamaya dön, bitir), bitirme özeti (iş sürerken engelli), çökme sonrası kurtarma, kayıp klasörü
+      bekleme. `electron/events.ts`, `src/utils/event.ts`, `src/hooks/useEventPersistence.ts`, `WelcomeScreen`,
+      `EndEventModal`, `EventMenu`, `EventNotices`. Doğrulama: `npm test` (9 birim testi: kill -9, bozuk kayıt, dolu disk,
+      eşzamanlı yazma) + sanal Wayland ekranında 18 adımlı uçtan uca senaryo (sahte `lp`). Gerçek yazıcıyla denenmedi.
+      Bu turda bulunan: kayıt anında bittiğinde `will-quit` içindeki ikinci `app.quit()` yok sayılıp uygulama kapanmıyordu
+      (`setImmediate` ile düzeltildi).
 - [ ] **Kablosuz kamera** (Wi‑Fi FTP → uygulama, kameradan seçip basma, kamera/yazıcı durumu, hotspot + Wi‑Fi). Plan: `planKamera.md` (2026-11-29), açık sorular bekliyor, kodlanmadı.
 
 - [ ] İsteğe bağlı: Fotoğraf üzerine stüdyo logosu / filigran basma seçeneği.

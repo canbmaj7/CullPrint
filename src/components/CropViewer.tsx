@@ -48,8 +48,8 @@ export const CropViewer: React.FC<CropViewerProps> = ({
     return (
       <div className="viewer-empty-state">
         <div className="empty-message">
-          <p className="empty-title">Fotoğraf Seçilmedi</p>
-          <p className="empty-desc">Fotoğrafları görüntülemek için üst kısımdan bir klasör veya SD kart seçin.</p>
+          <p className="empty-title">Henüz fotoğraf yok</p>
+          <p className="empty-desc">Klasöre düşen fotoğraflar burada görünür. Fotoğrafları ya da bir klasörü pencereye de sürükleyebilirsiniz.</p>
         </div>
       </div>
     );

@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import type { ArchivedEvent, CurrentEvent, EventPatch, EventRecord, EventStartInput } from './utils/event';
 
 export interface FileItem {
   name: string;
@@ -76,12 +77,16 @@ export interface CupsJobInfo {
 
 export interface IElectronAPI {
   selectFolder: () => Promise<string | null>;
-  selectFiles: () => Promise<FileItem[]>;
-  readFolder: (folderPath: string) => Promise<FileItem[]>;
+  // Klasör okunamıyorsa null (boş klasör: [])
+  readFolder: (folderPath: string) => Promise<FileItem[] | null>;
+  // Dosyalar ve klasörler (klasörün içindeki fotoğraflar açılır); missing: bulunamayan yol sayısı
+  loadFiles: (paths: string[]) => Promise<{ files: FileItem[]; missing: number }>;
+  pathKind: (target: string) => Promise<'dir' | 'file' | 'missing'>;
   // Klasör/dosya yüklenirken ilerleme (tamamlanan / toplam)
   onLoadProgress: (callback: (progress: { done: number; total: number }) => void) => () => void;
   // Seçili klasöre sonradan düşen (yazımı bitmiş) fotoğrafları bildirir
-  watchFolder: (folderPath: string) => Promise<boolean>;
+  // knownNames: listede zaten olan dosya adları; bunlar yeniden bildirilmez
+  watchFolder: (folderPath: string, knownNames: string[]) => Promise<boolean>;
   unwatchFolder: () => Promise<void>;
   onFolderNewFiles: (callback: (files: FileItem[]) => void) => () => void;
   // İzlenen klasörden silinen fotoğrafların yolları
@@ -105,7 +110,16 @@ export interface IElectronAPI {
   getCupsQueue: () => Promise<CupsJobInfo[]>;
   setPrinterEnabled: (printerName: string, enabled: boolean) => Promise<{ success: boolean; error?: string }>;
   getJobState: (cupsJobId: string) => Promise<{ state: string; message?: string }>;
-  getFileInfo: (filePath: string) => Promise<FileItem | null>;
+  getCurrentEvent: () => Promise<CurrentEvent>;
+  startEvent: (input: EventStartInput) => Promise<EventRecord>;
+  resumeEvent: () => Promise<EventRecord>;
+  // immediate: beklemeden diske yaz (baskı); değilse ~1 sn içinde toplu yazılır
+  updateEvent: (id: string, patch: EventPatch, immediate?: boolean) => Promise<void>;
+  endEvent: (id: string) => Promise<ArchivedEvent>;
+  listArchivedEvents: () => Promise<ArchivedEvent[]>;
+  // Kaydedilen dosyanın yolu; kullanıcı vazgeçtiyse null
+  exportEventCsv: (id: string) => Promise<string | null>;
+  onEventSaveStatus: (callback: (error: string | null) => void) => () => void;
   getFilePath: (file: File) => string;
 }
 

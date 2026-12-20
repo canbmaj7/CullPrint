@@ -1,7 +1,5 @@
 import React from 'react';
 import {
-  FolderOpen,
-  PlusSquare,
   CheckCircle2,
   Image as ImageIcon,
   Filter,
@@ -12,9 +10,15 @@ import {
   Settings,
 } from 'lucide-react';
 import { FilterMode, ThemeMode } from '../types';
+import { EventMenu } from './EventMenu';
 import appIcon from '../../build/icon.svg';
 
 interface HeaderProps {
+  eventName: string;
+  isEventMenuOpen: boolean;
+  onToggleEventMenu: (open: boolean) => void;
+  onGoWelcome: () => void;
+  onEndEvent: () => void;
   currentFolder: string | null;
   totalCount: number;
   printedCount: number;
@@ -22,8 +26,6 @@ interface HeaderProps {
   filterMode: FilterMode;
   theme: ThemeMode;
   activeJobCount: number;
-  onSelectFolder: () => void;
-  onSelectFiles: () => void;
   onToggleTheme: () => void;
   onFilterChange: (mode: FilterMode) => void;
   onToggleQueue: () => void;
@@ -31,6 +33,11 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
+  eventName,
+  isEventMenuOpen,
+  onToggleEventMenu,
+  onGoWelcome,
+  onEndEvent,
   currentFolder,
   totalCount,
   printedCount,
@@ -38,8 +45,6 @@ export const Header: React.FC<HeaderProps> = ({
   filterMode,
   theme,
   activeJobCount,
-  onSelectFolder,
-  onSelectFiles,
   onToggleTheme,
   onFilterChange,
   onToggleQueue,
@@ -56,17 +61,16 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Orta: Klasör Seçici, Fotoğraf Ekle ve Yol */}
+      {/* Orta: Etkinlik menüsü ve izlenen klasör */}
       <div className="header-folder-section">
-        <button className="folder-select-btn" onClick={onSelectFolder} title="SD Kart veya Klasör Seç">
-          <FolderOpen size={15} />
-          <span>{currentFolder ? 'Klasör Değiştir' : 'Klasör Seç'}</span>
-        </button>
-
-        <button className="folder-select-btn" onClick={onSelectFiles} title="Tekil veya Çoklu Fotoğraf Ekle">
-          <PlusSquare size={15} />
-          <span>Fotoğraf Ekle</span>
-        </button>
+        <EventMenu
+          name={eventName}
+          folderPath={currentFolder}
+          isOpen={isEventMenuOpen}
+          onToggle={onToggleEventMenu}
+          onGoWelcome={onGoWelcome}
+          onEnd={onEndEvent}
+        />
 
         {currentFolder && (
           <div className="folder-path-display" title={currentFolder}>

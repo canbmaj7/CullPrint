@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { ArchivedEvent, CurrentEvent, EventPatch, EventRecord, EventStartInput } from '../src/utils/event';
 
 export interface FileItem {
   name: string;
@@ -87,15 +88,17 @@ export interface RenderRasterParams {
 
 contextBridge.exposeInMainWorld('electronAPI', {
   selectFolder: (): Promise<string | null> => ipcRenderer.invoke('select-folder'),
-  selectFiles: (): Promise<FileItem[]> => ipcRenderer.invoke('select-files'),
-  readFolder: (folderPath: string): Promise<FileItem[]> => ipcRenderer.invoke('read-folder', folderPath),
+  readFolder: (folderPath: string): Promise<FileItem[] | null> => ipcRenderer.invoke('read-folder', folderPath),
+  loadFiles: (paths: string[]): Promise<{ files: FileItem[]; missing: number }> => ipcRenderer.invoke('load-files', paths),
+  pathKind: (target: string): Promise<'dir' | 'file' | 'missing'> => ipcRenderer.invoke('path-kind', target),
   // Klasör/dosya yüklenirken ilerleme (tamamlanan / toplam)
   onLoadProgress: (callback: (progress: { done: number; total: number }) => void): (() => void) => {
     const listener = (_event: unknown, progress: { done: number; total: number }) => callback(progress);
     ipcRenderer.on('load-progress', listener);
     return () => ipcRenderer.removeListener('load-progress', listener);
   },
-  watchFolder: (folderPath: string): Promise<boolean> => ipcRenderer.invoke('watch-folder', folderPath),
+  watchFolder: (folderPath: string, knownNames: string[]): Promise<boolean> =>
+    ipcRenderer.invoke('watch-folder', folderPath, knownNames),
   unwatchFolder: (): Promise<void> => ipcRenderer.invoke('unwatch-folder'),
   onFolderNewFiles: (callback: (files: FileItem[]) => void): (() => void) => {
     const listener = (_event: unknown, files: FileItem[]) => callback(files);
@@ -122,7 +125,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('get-job-state', cupsJobId),
   setPrinterEnabled: (printerName: string, enabled: boolean): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('set-printer-enabled', printerName, enabled),
-  getFileInfo: (filePath: string): Promise<FileItem | null> => ipcRenderer.invoke('get-file-info', filePath),
+  getCurrentEvent: (): Promise<CurrentEvent> => ipcRenderer.invoke('event-get-current'),
+  startEvent: (input: EventStartInput): Promise<EventRecord> => ipcRenderer.invoke('event-start', input),
+  resumeEvent: (): Promise<EventRecord> => ipcRenderer.invoke('event-resume'),
+  updateEvent: (id: string, patch: EventPatch, immediate = false): Promise<void> =>
+    ipcRenderer.invoke('event-update', id, patch, immediate),
+  endEvent: (id: string): Promise<ArchivedEvent> => ipcRenderer.invoke('event-end', id),
+  listArchivedEvents: (): Promise<ArchivedEvent[]> => ipcRenderer.invoke('event-list-archive'),
+  exportEventCsv: (id: string): Promise<string | null> => ipcRenderer.invoke('event-export-csv', id),
+  onEventSaveStatus: (callback: (error: string | null) => void): (() => void) => {
+    const listener = (_event: unknown, error: string | null) => callback(error);
+    ipcRenderer.on('event-save-status', listener);
+    return () => ipcRenderer.removeListener('event-save-status', listener);
+  },
   getFilePath: (file: File): string => {
     try {
       return webUtils.getPathForFile(file);

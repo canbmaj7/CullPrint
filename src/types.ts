@@ -63,6 +63,7 @@ export interface PrintJob {
   copies: number;
   finish: string;
   mediaSize: string;
+  printerName?: string; // kuyruğa girerken sabitlenir (baskı günlüğü)
   timestamp: number;
   status: 'queued' | 'printing' | 'completed' | 'failed' | 'cancelled';
   errorMessage?: string;
