@@ -9,8 +9,13 @@ import { renderPrintRasterFile, type RasterRequest } from './raster';
 import { RAW_EXTENSIONS, resolveImageSource } from './raw';
 import { readShotInfo } from './shot';
 import { readJpegDimensions } from './jpeg';
-import { EventStore } from './events';
+import { EventStore, isInside } from './events';
 import { CameraService } from './camera/service';
+import { CardWatcher } from './card/detect';
+import { Importer, type ImportedFile, type ImportSource } from './card/importer';
+import { orientationAngle, readEmbeddedPreview } from './card/preview';
+import { scanCard } from './card/scan';
+import type { CardScan } from '../src/utils/card';
 import type { PrintRequest } from './print/types';
 import type { EventEndOptions, EventPatch, EventStartInput } from '../src/utils/event';
 
@@ -29,6 +34,24 @@ async function loadSharp() {
 }
 
 const thumbJobs = new Map<string, Promise<Buffer>>();
+
+/** Karttaki kare için: gömülü önizlemeden küçültür (tam dosyayı okumadan). Önizleme yoksa null. */
+async function generateFastThumbnail(filePath: string, size: number, cachePath: string): Promise<Buffer | null> {
+  const sharp = await loadSharp();
+  const preview = sharp && (await readEmbeddedPreview(filePath).catch(() => null));
+  if (!sharp || !preview) return null;
+  try {
+    const buffer = await sharp(preview.data)
+      .rotate(orientationAngle(preview.orientation))
+      .resize(size, size, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 82 })
+      .toBuffer();
+    await fs.promises.writeFile(cachePath, buffer);
+    return buffer;
+  } catch {
+    return null; // bozuk önizleme: tam dosyadan üretilir
+  }
+}
 
 async function generateThumbnail(filePath: string, size: number, cachePath: string): Promise<Buffer> {
   let buffer: Buffer;
@@ -234,6 +257,13 @@ const cameraService = new CameraService(
   }
 );
 
+// SD kart: takılınca arayüze bildirilir; seçilen kareler etkinlik klasörüne arka planda kopyalanır
+const cardWatcher = new CardWatcher((cards) => sendToWindow('cards-changed', cards));
+const importer = new Importer(
+  (status) => sendToWindow('import-status', status),
+  () => cardWatcher.current.map((c) => c.root)
+);
+
 // Arayüz süreci çökerse beyaz ekranda kalma: kayıt korunur, pencere karşılama ekranıyla yeniden açılır.
 // Açılır açılmaz yine çökerse sonsuz döngüye girme.
 const RENDERER_RELOAD_MIN_MS = 15000;
@@ -401,11 +431,12 @@ app.whenReady().then(() => {
       }
 
       const size = parseInt(sizeParam || '240', 10) || 240;
+      const isFast = url.searchParams.get('fast') === '1'; // karttan seçim penceresi
       const stat = await fs.promises.stat(filePath);
 
       const hash = crypto
         .createHash('sha1')
-        .update(`${filePath}:${stat.mtimeMs}:${size}`)
+        .update(`${filePath}:${stat.mtimeMs}:${size}${isFast ? ':fast' : ''}`)
         .digest('hex');
       const cachePath = path.join(THUMB_CACHE_DIR, `${hash}.jpg`);
 
@@ -424,8 +455,8 @@ app.whenReady().then(() => {
       let pending = thumbJobs.get(cachePath);
       if (!pending) {
         const original = filePath;
-        pending = resolveImageSource(original, RAW_CACHE_DIR)
-          .then((source) => generateThumbnail(source, size, cachePath))
+        pending = (isFast ? generateFastThumbnail(original, size, cachePath) : Promise.resolve(null))
+          .then(async (fast) => fast ?? generateThumbnail(await resolveImageSource(original, RAW_CACHE_DIR), size, cachePath))
           .finally(() => thumbJobs.delete(cachePath));
         thumbJobs.set(cachePath, pending);
       }
@@ -545,17 +576,22 @@ ipcMain.handle('read-folder', async (event, folderPath: string) => {
   }
 });
 
-// Sürükle-bırak ve etkinliğe önceden eklenmiş dosyalar: klasör verilirse içindeki fotoğraflar açılır
-ipcMain.handle('load-files', async (event, paths: string[]) => {
+/** Dosya ve klasör yolları → fotoğraf dosyaları (klasörün içindekiler, alt klasörler hariç) */
+async function expandImagePaths(paths: string[]): Promise<string[]> {
   const expanded: string[] = [];
-  let missing = 0;
   for (const target of paths) {
     const kind = await pathKind(target);
-    if (kind === 'missing') missing++;
-    else if (kind === 'dir') expanded.push(...(await listFolderPaths(target).catch(() => [])));
-    else if (IMAGE_EXTENSIONS.has(path.extname(target).toLowerCase())) expanded.push(target);
+    if (kind === 'dir') expanded.push(...(await listFolderPaths(target).catch(() => [])));
+    else if (kind === 'file' && IMAGE_EXTENSIONS.has(path.extname(target).toLowerCase())) expanded.push(target);
   }
-  return { files: await loadImageFiles(event.sender, [...new Set(expanded)]), missing };
+  return [...new Set(expanded)];
+}
+
+// Sürükle-bırak ve etkinliğe önceden eklenmiş dosyalar: klasör verilirse içindeki fotoğraflar açılır
+ipcMain.handle('load-files', async (event, paths: string[]) => {
+  const kinds = await Promise.all(paths.map(pathKind));
+  const missing = kinds.filter((kind) => kind === 'missing').length;
+  return { files: await loadImageFiles(event.sender, await expandImagePaths(paths)), missing };
 });
 
 // 2b. Klasör izleme: seçili klasöre sonradan düşen fotoğraflar listeye eklenir, silinenler listeden çıkar.
@@ -730,10 +766,68 @@ ipcMain.handle('event-update', (_event, id: string, patch: EventPatch, immediate
   eventStore.update(id, patch, immediate)
 );
 ipcMain.handle('event-end', async (_event, id: string, options: EventEndOptions = {}) => {
+  await importer.cancel();
   // Silinecek klasöre yazan sunucu önce kapanır
   await cameraService.stop();
   return eventStore.end(id, options, cameraService.root);
 });
+// SD karttan ve sürükleyip bırakarak alma (electron/card/)
+ipcMain.handle('card-list', () => {
+  cardWatcher.start();
+  return cardWatcher.current;
+});
+ipcMain.handle('card-scan', async (_event, root: string): Promise<CardScan> => {
+  if (!cardWatcher.current.some((c) => c.root === root)) throw new Error('Kart takılı değil.');
+  const { event } = eventStore.getCurrent();
+  return { root, photos: await scanCard(root, event?.imported ?? {}, event?.folderPath ?? null) };
+});
+
+function importTarget() {
+  const { event } = eventStore.getCurrent();
+  if (!event?.folderPath) throw new Error('Etkinliğin klasörü yok.');
+  const { id, folderPath } = event;
+  const onFile = (file: ImportedFile, isFromCard: boolean) => {
+    if (isFromCard) eventStore.markImported(id, file.sourceKey, file.name);
+    void parseImageInfo(file.path).then((meta) => {
+      // Etkinlik bu arada bittiyse listeye düşmesin; açık listede olan kare arayüzde yinelenmez
+      if (eventStore.getCurrent().event?.id !== id) return;
+      sendToWindow('folder-new-files', [{ name: file.name, path: file.path, size: file.size, lastModified: file.mtimeMs, ...meta }]);
+    });
+  };
+  return { folder: folderPath, onFile };
+}
+
+ipcMain.handle('card-import', async (_event, root: string, rels: string[]) => {
+  const { folder, onFile } = importTarget();
+  if (!cardWatcher.current.some((c) => c.root === root)) throw new Error('Kart takılı değil.');
+  if (path.resolve(folder) === path.resolve(root) || isInside(root, folder)) throw new Error('Etkinliğin klasörü zaten bu kartta.');
+  const sources: ImportSource[] = [];
+  for (const rel of rels) {
+    const full = path.resolve(root, rel);
+    if (!isInside(root, full)) continue;
+    const stat = await fs.promises.stat(full);
+    sources.push({ root, rel, size: stat.size });
+  }
+  // Çekim sırasıyla insin
+  sources.sort((a, b) => a.rel.localeCompare(b.rel, undefined, { numeric: true, sensitivity: 'base' }));
+  await importer.enqueue(folder, sources, (file) => onFile(file, true));
+});
+// Pencereye bırakılan dosya ve klasörler; alınacak fotoğraf sayısını döner
+ipcMain.handle('import-files', async (_event, targets: string[]): Promise<number> => {
+  const { folder, onFile } = importTarget();
+  const sources: ImportSource[] = [];
+  for (const file of await expandImagePaths(targets)) {
+    if (path.resolve(path.dirname(file)) === path.resolve(folder)) continue;
+    const stat = await fs.promises.stat(file);
+    sources.push({ root: path.dirname(file), rel: path.basename(file), size: stat.size });
+  }
+  await importer.enqueue(folder, sources, (file) => onFile(file, false));
+  return sources.length;
+});
+ipcMain.handle('import-cancel', () => importer.cancel());
+ipcMain.handle('import-dismiss-error', () => importer.dismissError());
+app.on('will-quit', () => cardWatcher.stop());
+
 // Etkinliğin fotoğraf klasörünü dosya yöneticisinde açar
 ipcMain.handle('event-open-folder', async (): Promise<string | null> => {
   const folder = eventStore.getCurrent().event?.folderPath;

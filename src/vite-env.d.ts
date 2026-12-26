@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import type { ArchivedEvent, CurrentEvent, EventEndOptions, EventPatch, EventRecord, EventStartInput } from './utils/event';
 import type { CameraStatus } from './utils/camera';
+import type { CardInfo, CardScan, ImportStatus } from './utils/card';
 
 export interface FileItem {
   name: string;
@@ -118,6 +119,17 @@ export interface IElectronAPI {
   updateEvent: (id: string, patch: EventPatch, immediate?: boolean) => Promise<void>;
   // deletePhotos: uygulamanın açtığı etkinlik klasörü silinir
   endEvent: (id: string, options?: EventEndOptions) => Promise<ArchivedEvent>;
+  // İlk çağrı kart yoklamasını başlatır
+  listCards: () => Promise<CardInfo[]>;
+  onCardsChanged: (callback: (cards: CardInfo[]) => void) => () => void;
+  scanCard: (root: string) => Promise<CardScan>;
+  // Etkinlik klasörüne arka planda kopyalar; inen kareler onFolderNewFiles ile gelir
+  importFromCard: (root: string, rels: string[]) => Promise<void>;
+  // Sürüklenen dosya/klasörler; kopyalanacak fotoğraf sayısı
+  importFiles: (paths: string[]) => Promise<number>;
+  cancelImport: () => Promise<void>;
+  dismissImportError: () => Promise<void>;
+  onImportStatus: (callback: (status: ImportStatus) => void) => () => void;
   // Etkinlik klasörünü dosya yöneticisinde açar; hata metni ya da null
   openEventFolder: () => Promise<string | null>;
   getCameraStatus: () => Promise<CameraStatus>;

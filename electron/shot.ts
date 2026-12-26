@@ -5,6 +5,12 @@ import type { PhotoItem } from '../src/types';
 
 export type ShotInfo = NonNullable<PhotoItem['shot']>;
 
+/** '2026:12:26 14:06:17' → UTC alanları 14:06:17 olan ms (saat dilimine kaydırılmaz) */
+export function parseExifWallClock(value: unknown): number | undefined {
+  const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(typeof value === 'string' ? value : '');
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : undefined;
+}
+
 /**
  * Çekim bilgisi (EXIF): tarih-saat, kamera, lens, pozlama. İlk 64 KB yeter (JPEG ve ARW'de de ~2 ms).
  * RAW'da özgün dosyadan okunur (çıkarılmış gömülü JPEG yalnızca yön taşır). Yoksa/okunamazsa undefined.
@@ -22,6 +28,7 @@ export async function readShotInfo(filePath: string): Promise<ShotInfo | undefin
     }
     const d = await exifr.parse(head, {
       pick: ['DateTimeOriginal', 'Make', 'Model', 'LensModel', 'ExposureTime', 'FNumber', 'ISO', 'FocalLength'],
+      reviveValues: false, // exifr tarihi bilgisayarın saat dilimine göre çevirirdi
     });
     if (!d) return undefined;
 
@@ -37,7 +44,7 @@ export async function readShotInfo(filePath: string): Promise<ShotInfo | undefin
       : titleMake || undefined;
 
     const shot: ShotInfo = {
-      takenAt: d.DateTimeOriginal instanceof Date ? d.DateTimeOriginal.getTime() : undefined,
+      takenAt: parseExifWallClock(d.DateTimeOriginal),
       camera,
       lens: typeof d.LensModel === 'string' && d.LensModel.trim() ? d.LensModel.trim() : undefined,
       exposureTime: num(d.ExposureTime),

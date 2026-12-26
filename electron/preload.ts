@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ArchivedEvent, CurrentEvent, EventEndOptions, EventPatch, EventRecord, EventStartInput } from '../src/utils/event';
 import type { CameraStatus } from '../src/utils/camera';
+import type { CardInfo, CardScan, ImportStatus } from '../src/utils/card';
 
 export interface FileItem {
   name: string;
@@ -132,6 +133,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updateEvent: (id: string, patch: EventPatch, immediate = false): Promise<void> =>
     ipcRenderer.invoke('event-update', id, patch, immediate),
   endEvent: (id: string, options?: EventEndOptions): Promise<ArchivedEvent> => ipcRenderer.invoke('event-end', id, options),
+  listCards: (): Promise<CardInfo[]> => ipcRenderer.invoke('card-list'),
+  onCardsChanged: (callback: (cards: CardInfo[]) => void): (() => void) => {
+    const listener = (_event: unknown, cards: CardInfo[]) => callback(cards);
+    ipcRenderer.on('cards-changed', listener);
+    return () => ipcRenderer.removeListener('cards-changed', listener);
+  },
+  scanCard: (root: string): Promise<CardScan> => ipcRenderer.invoke('card-scan', root),
+  importFromCard: (root: string, rels: string[]): Promise<void> => ipcRenderer.invoke('card-import', root, rels),
+  importFiles: (paths: string[]): Promise<number> => ipcRenderer.invoke('import-files', paths),
+  cancelImport: (): Promise<void> => ipcRenderer.invoke('import-cancel'),
+  dismissImportError: (): Promise<void> => ipcRenderer.invoke('import-dismiss-error'),
+  onImportStatus: (callback: (status: ImportStatus) => void): (() => void) => {
+    const listener = (_event: unknown, status: ImportStatus) => callback(status);
+    ipcRenderer.on('import-status', listener);
+    return () => ipcRenderer.removeListener('import-status', listener);
+  },
   // Hata metni ya da null
   openEventFolder: (): Promise<string | null> => ipcRenderer.invoke('event-open-folder'),
   getCameraStatus: (): Promise<CameraStatus> => ipcRenderer.invoke('camera-status'),
