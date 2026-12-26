@@ -75,5 +75,8 @@
       (`setImmediate` ile düzeltildi).
 - [ ] **Kablosuz kamera** (Wi‑Fi FTP → uygulama, kameradan seçip basma, kamera/yazıcı durumu, hotspot + Wi‑Fi). Plan: `planKamera.md` (2026-11-29), açık sorular bekliyor, kodlanmadı.
 
+- [x] **"Yazıcı bulunamadı" düzeltmesi (2026-12-26):** CUPS yazıcı listesi bozulunca doğrudan IPP yedeği
+      (`electron/print/cupsDirect.ts`, `tests/cupsDirect.test.mjs`). Ayrıntı: `aktifBaglam.md`.
+
 - [ ] İsteğe bağlı: Fotoğraf üzerine stüdyo logosu / filigran basma seçeneği.
 - [x] Hafif pozlama / kontrast telafisi ayarı → renk ayarı olarak yapıldı (yukarıda).

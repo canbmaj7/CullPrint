@@ -12,6 +12,7 @@ import type {
   PrintResult,
   QueueJob,
 } from './types';
+import { cupsHost, getLpOptionsDirect, getPrintersDirect, isPrinterListFailure, printDirect } from './cupsDirect';
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -61,6 +62,44 @@ async function readPrinterSupply(printerName: string): Promise<{ mediaRemaining?
   }
 }
 
+// Fiziksel USB bağlantısı (lsusb). 1452 = Dai Nippon Printing USB vendor ID; cihaz adıyla da eşleştir
+async function isDnpOnUsb(): Promise<boolean> {
+  try {
+    const { stdout } = await execAsync('lsusb');
+    return /\b1452:|ds620|dai nippon|dnp/i.test(stdout);
+  } catch {
+    return false; // lsusb yoksa
+  }
+}
+
+const isDnpName = (name: string) => /ds620|dnp|dai_nippon|rx1/i.test(name);
+
+// CUPS yazıcı listesini veremiyorsa (bkz. cupsDirect.ts) aynı bilgiyi doğrudan IPP ile oku
+async function getPrintersFallback(): Promise<PrinterStatusInfo[]> {
+  try {
+    const [printers, usb] = await Promise.all([getPrintersDirect(), isDnpOnUsb()]);
+    return printers.map((p) => {
+      const isDNP = isDnpName(p.name);
+      const disabled = p.status === 'disabled';
+      return {
+        name: p.name,
+        status: p.status,
+        isDefault: p.isDefault,
+        isDNP,
+        usbConnected: isDNP ? usb : true,
+        stateMessage: p.message || undefined,
+        pausedByUser: disabled && USER_PAUSE_MESSAGE.test(p.message),
+        problem: describePrinterProblem(p.reasons, p.message, disabled),
+        mediaRemaining: p.mediaRemaining,
+        markerLevel: p.markerLevel,
+      };
+    });
+  } catch (err) {
+    console.warn('Yazıcılar doğrudan IPP ile de okunamadı:', err);
+    return [];
+  }
+}
+
 async function getPrinters(): Promise<PrinterStatusInfo[]> {
   try {
     // -l: durum mesajı ve "Alerts:" (printer-state-reasons) satırlarını da verir
@@ -70,15 +109,7 @@ async function getPrinters(): Promise<PrinterStatusInfo[]> {
     const lines = stdout.split('\n');
     let defaultPrinter = '';
 
-    // Check physical USB connection via lsusb
-    let isUsbPhysicallyConnected = false;
-    try {
-      const { stdout: lsusbOut } = await execAsync('lsusb');
-      // 1452 = Dai Nippon Printing USB vendor ID; cihaz adıyla da eşleştir
-      isUsbPhysicallyConnected = /\b1452:|ds620|dai nippon|dnp/i.test(lsusbOut);
-    } catch {
-      // ignore if lsusb not available
-    }
+    const isUsbPhysicallyConnected = await isDnpOnUsb();
 
     const printers: PrinterStatusInfo[] = [];
 
@@ -123,7 +154,7 @@ async function getPrinters(): Promise<PrinterStatusInfo[]> {
     }
 
     for (const p of parsed) {
-      const isDNP = /ds620|dnp|dai_nippon|rx1/i.test(p.name);
+      const isDNP = isDnpName(p.name);
       const supply = await readPrinterSupply(p.name);
       const disabled = p.status === 'disabled';
       printers.push({
@@ -142,6 +173,7 @@ async function getPrinters(): Promise<PrinterStatusInfo[]> {
 
     return printers;
   } catch (err) {
+    if (isPrinterListFailure(err)) return getPrintersFallback();
     console.warn('lpstat komutu çalıştırılamadı:', err);
     return [];
   }
@@ -210,7 +242,16 @@ function parseLpOptions(raw: string): PrinterOption[] {
 // 4. Get Printer Options (Media size, laminate finish, etc.)
 async function getPrinterOptions(printerName: string): Promise<PrinterOptionsResult> {
   try {
-    const { stdout } = await execFileAsync('lpoptions', ['-p', printerName, '-l']);
+    const { stdout } = await execFileAsync('lpoptions', ['-p', printerName, '-l'], {
+      env: { ...process.env, LC_ALL: 'C' },
+    }).catch((err) => {
+      if (!isPrinterListFailure(err)) throw err;
+      return { stdout: '' };
+    }).then(async (result) => {
+      // Yazıcı listesi bozukken lpoptions hata kodu vermeden boş dönebilir; PPD'siz yazıcıda PPD isteği de boşa çıkar
+      if (result.stdout.trim()) return result;
+      return { stdout: await getLpOptionsDirect(printerName) };
+    });
     const options = parseLpOptions(stdout);
     const mediaOption = options.find((opt) => /^(PageSize|media)$/i.test(opt.name));
     const finishOption = options.find((opt) => /laminate|finish|quality|glosslevel/i.test(opt.name));
@@ -244,6 +285,8 @@ async function executePrint({
   mediaOptionName,
   finishOptionName,
 }: PrintRequest): Promise<PrintResult> {
+  const mediaOption: [string, string] = [mediaOptionName || 'media', mediaSize || 'w432h576'];
+  const options: [string, string][] = finish ? [mediaOption, [finishOptionName || 'StpLaminate', finish]] : [mediaOption];
   try {
     if (!fs.existsSync(filePath)) {
       return { success: false, output: '', error: 'Baskı dosyası bulunamadı.' };
@@ -251,15 +294,11 @@ async function executePrint({
 
     // Build lp command args
     const args = ['-d', printerName, '-n', String(copies)];
-    const mediaOption = mediaSize || 'w432h576';
-    args.push('-o', `${mediaOptionName || 'media'}=${mediaOption}`);
-    if (finish) {
-      args.push('-o', `${finishOptionName || 'StpLaminate'}=${finish}`);
-    }
+    for (const [name, value] of options) args.push('-o', `${name}=${value}`);
     args.push(filePath);
 
     console.log('Baskı komutu çalıştırılıyor: lp', args.join(' '));
-    const { stdout, stderr } = await execFileAsync('lp', args);
+    const { stdout, stderr } = await execFileAsync('lp', args, { env: { ...process.env, LC_ALL: 'C' } });
 
     // Parse CUPS Job ID (e.g. "request id is Dai_Nippon_Printing_DP-DS620-42 (1 file(s))")
     let cupsJobId: string | undefined;
@@ -275,6 +314,16 @@ async function executePrint({
       error: stderr ? stderr.trim() : undefined,
     };
   } catch (err: unknown) {
+    // lp işi kuyruğa koymadan döndü: yazıcı gerçekten yoksa doğrudan yol da hata verir
+    if (/does not exist/i.test((err as { stderr?: string })?.stderr ?? '')) {
+      try {
+        const cupsJobId = await printDirect(printerName, filePath, copies, options);
+        console.warn('CUPS yazıcı listesi bozuk, iş doğrudan IPP ile gönderildi:', cupsJobId);
+        return { success: true, output: `request id is ${cupsJobId}`, cupsJobId };
+      } catch (directErr) {
+        console.warn('Doğrudan IPP ile gönderilemedi:', directErr);
+      }
+    }
     console.error('Yazdırma işlemi başarısız:', err);
     const errorMsg = err instanceof Error ? err.message : String(err);
     return { success: false, output: '', error: errorMsg };
@@ -325,7 +374,7 @@ async function getJobState(cupsJobId: string): Promise<{ state: string; message?
   const num = cupsJobId?.match(/-(\d+)$/)?.[1];
   if (!num) return { state: 'unknown' };
   try {
-    const { stdout } = await execFileAsync('ipptool', ['-tv', `ipp://localhost/jobs/${num}`, 'get-job-attributes.test']);
+    const { stdout } = await execFileAsync('ipptool', ['-tv', `ipp://${cupsHost()}/jobs/${num}`, 'get-job-attributes.test']);
     const state = stdout.match(/job-state \(enum\) = (\S+)/)?.[1] ?? 'unknown';
     const message = stdout.match(/job-state-message \([^)]*\) = (.+)/)?.[1]?.trim();
     return { state, message };

@@ -6,6 +6,13 @@ Windows yazdırma arka ucu yazıldı ama gerçek Windows + DS620 ile henüz dene
 run 35460504144'ün `.exe`'siyle (taşınabilir `CullPrint 1.0.0.exe`) test edecek. Sonuçlar gelince önce
 onlara göre düzeltme yapılacak. Uygulama artık yazıcıdan bağımsız sunuluyor (README: "DS620 ile test edildi").
 
+## Son Düzeltme: "Yazıcı bulunamadı" (2026-12-26, canlı etkinlikte bulundu)
+Yazıcı bağlıyken bile baskı "printer or class does not exist" ile düşüyordu. Neden: sürücünün durum satırına filtrenin
+`DEBUG:` metni karışıyor, CUPS geçersiz `marker-types` yüzünden yazıcı listesini hiç veremiyor. Çözüm:
+`electron/print/cupsDirect.ts` (liste, seçenekler ve baskı doğrudan IPP ile). Ayrı bir deneme CUPS'unda hata üretilip
+doğrulandı: yazıcıya giden veri `lp` ile bayt bayt aynı. Gerçek DS620'de yedek yoldan baskı henüz görülmedi.
+Etkinlik akışı aynı gün gerçek yazıcıyla kullanıldı.
+
 ## Son Eklenen: Kablosuz Kamera (2026-12-21)
 Etkinlik kaynağı olarak **Kamera (Wi‑Fi)**: uygulama içi FTP sunucusu (port 2121), Sony FTP aktarımı; gelen kare listeye
 akar, kameradan yeniden gönderilen kare (ya da ayara göre her kare) 5 sn iptal süresiyle 1 kopya basılır. Bitirirken
