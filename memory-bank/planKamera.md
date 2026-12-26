@@ -130,3 +130,9 @@ Sunucu tüm ağ arayüzlerinde dinler; bağlantı kartı her arayüzün IP'sini 
    saklama yok" kararıyla çelişir). Öneri: etkinlik sürerken klasörde kalır, "Etkinliği Bitir"de **sor**: sil / sakla.
 3. **Ağ:** mekân Wi‑Fi'ı mı, PC hotspot'u mu, seyahat router'ı mı? (Öneri: seyahat router'ı ya da hotspot; mekân ağına güvenme.)
 4. ~~Otomatik baskıda kadraj~~ Ortalı + 1 kopya.
+
+## Gerçek kamera denemesi (2026-12-26, Sony A7 V)
+- Bilgisayar ve kamera iPhone hotspot'unda (2,4 GHz), düz FTP, port 2121, pasif mod açık, Otomatik FTP Aktarımı açık.
+- 2 JPEG sağlam geldi: 20,3 MB aktarımı 5,5 sn, 17,8 MB aktarımı 9,6 sn (çekimden listeye ~8 ve ~12 sn, kamera saatine göre).
+- Linux'ta ufw açıksa izin gerekir: `sudo ufw allow in on wlan0 to any port 2121 proto tcp` ve `50000:50010`.
+- Denenmedi: aynı kareyi yeniden gönderince baskı, Wi‑Fi kopması, seri çekim, ARW, 5 GHz, bilgisayar hotspot'u (ufw'de ayrıca 67/udp gerekir), Windows.
