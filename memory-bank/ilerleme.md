@@ -81,5 +81,8 @@
 - [x] **Etkinlik klasörü + Karttan Al (2026-12-26):** `electron/card/`, `CardImportModal`, `CardNotices`, `useCardImport`,
       `tests/card.test.mjs`. Gerçek SD kartla da denendi (`planKarttanAl.md`).
 
+- [x] **Yazıcı değişince kuyruk kendiliğinden geçer (2026-12-26):** `electron/print/cupsReplug.ts`, `tests/cupsReplug.test.mjs`.
+      Sahte komutlarla denendi; iki gerçek DS620 arasında geçiş henüz denenmedi.
+
 - [ ] İsteğe bağlı: Fotoğraf üzerine stüdyo logosu / filigran basma seçeneği.
 - [x] Hafif pozlama / kontrast telafisi ayarı → renk ayarı olarak yapıldı (yukarıda).

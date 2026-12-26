@@ -13,6 +13,7 @@ import type {
   QueueJob,
 } from './types';
 import { cupsHost, getLpOptionsDirect, getPrintersDirect, isPrinterListFailure, printDirect } from './cupsDirect';
+import { followReplacedPrinters, isSupplyFromOldPrinter, replacedNotice } from './cupsReplug';
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -52,6 +53,8 @@ async function readPrinterSupply(printerName: string): Promise<{ mediaRemaining?
     const { stdout } = await execFileAsync('lpoptions', ['-p', printerName]);
     const remaining = stdout.match(/marker-message='?(\d+)\s+(?:native\s+)?prints?\s+remaining/i);
     const level = stdout.match(/marker-levels=(-?\d+)/);
+    const changedAt = stdout.match(/marker-change-time=(\d+)/);
+    if (isSupplyFromOldPrinter(printerName, changedAt ? Number(changedAt[1]) : undefined)) return {};
     return {
       mediaRemaining: remaining ? Number(remaining[1]) : undefined,
       // CUPS'ta negatif seviye "bilinmiyor" demektir
@@ -101,6 +104,7 @@ async function getPrintersFallback(): Promise<PrinterStatusInfo[]> {
 }
 
 async function getPrinters(): Promise<PrinterStatusInfo[]> {
+  await followReplacedPrinters();
   try {
     // -l: durum mesajı ve "Alerts:" (printer-state-reasons) satırlarını da verir
     const { stdout } = await execFileAsync('lpstat', ['-l', '-p', '-d'], {
@@ -166,6 +170,7 @@ async function getPrinters(): Promise<PrinterStatusInfo[]> {
         stateMessage: p.message || undefined,
         pausedByUser: disabled && USER_PAUSE_MESSAGE.test(p.message),
         problem: describePrinterProblem(p.reasons, p.message, disabled),
+        notice: replacedNotice(p.name),
         mediaRemaining: supply.mediaRemaining,
         markerLevel: supply.markerLevel,
       });

@@ -48,6 +48,7 @@ export interface PrinterState {
   stateMessage?: string;
   pausedByUser?: boolean;
   problem?: string;
+  notice?: string;
   mediaRemaining?: number;
   markerLevel?: number;
 }

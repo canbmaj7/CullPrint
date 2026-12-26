@@ -10,6 +10,7 @@ export interface PrinterStatusInfo {
   stateMessage?: string;
   pausedByUser: boolean;
   problem?: string;
+  notice?: string; // geçici bilgi (ör. kuyruk yeni takılan yazıcıya geçti)
   mediaRemaining?: number;
   markerLevel?: number;
 }

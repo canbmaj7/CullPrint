@@ -165,6 +165,11 @@ export const PrinterSidebar: React.FC<PrinterSidebarProps> = ({
               )}
             </div>
 
+            {activePrinter?.notice && (
+              <div className="printer-status-text" role="status">
+                {activePrinter.notice}
+              </div>
+            )}
             {currentProblem && (
               <div className="printer-problem-alert" role="alert">
                 <AlertCircle size={14} />
