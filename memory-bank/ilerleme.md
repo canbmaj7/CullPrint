@@ -79,7 +79,7 @@
       (`electron/print/cupsDirect.ts`, `tests/cupsDirect.test.mjs`). Ayrıntı: `aktifBaglam.md`.
 
 - [x] **Etkinlik klasörü + Karttan Al (2026-12-26):** `electron/card/`, `CardImportModal`, `CardNotices`, `useCardImport`,
-      `tests/card.test.mjs`. Gerçek SD kartla deneme bekliyor (`planKarttanAl.md` 4. adım).
+      `tests/card.test.mjs`. Gerçek SD kartla da denendi (`planKarttanAl.md`).
 
 - [ ] İsteğe bağlı: Fotoğraf üzerine stüdyo logosu / filigran basma seçeneği.
 - [x] Hafif pozlama / kontrast telafisi ayarı → renk ayarı olarak yapıldı (yukarıda).

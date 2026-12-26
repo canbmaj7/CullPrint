@@ -9,7 +9,7 @@ onlara göre düzeltme yapılacak. Uygulama artık yazıcıdan bağımsız sunul
 ## Son Eklenen: Etkinlik klasörü + Karttan Al (2026-12-26)
 Etkinlik başlayınca klasörü kendiliğinden açılır; SD kart takılınca seçim penceresi (yeni/alınan, saat grupları, büyük
 görünüm) çıkar, seçilenler arka planda klasöre kopyalanır. Karşılama ekranı sadeleşti. Çekim saatinin 3 saat kayık
-görünmesi de düzeltildi. Sahte kartla uçtan uca denendi; **gerçek kartla (hız, kendiliğinden bağlama) denenmedi**.
+görünmesi de düzeltildi. Sahte kartla uçtan uca denendi; gerçek kartla bağlama, seçme ve alma da doğrulandı.
 Ayrıntı: `planKarttanAl.md`.
 
 ## Son Düzeltme: "Yazıcı bulunamadı" (2026-12-26, canlı etkinlikte bulundu)

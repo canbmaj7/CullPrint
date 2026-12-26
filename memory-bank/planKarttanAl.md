@@ -1,6 +1,7 @@
 # Plan: Etkinlik klasörü + Karttan Al
 
-> **Durum:** 1–3. adımlar KODLANDI (2026-12-26). 4. adım (gerçek kartla deneme) bekliyor. Planla fark: ızgara sanal liste yerine
+> **Durum:** KODLANDI (2026-12-26). Gerçek kartla ölçüldü (exFAT, 555 kare): bağlama + pencere 2,3 sn, ilk ekranın
+> önizlemeleri 1,1 sn, büyük görünüm ~70 ms, 10 kare (~210 MB) 5,9 sn. Gerçek kart etkinlik ortasında çekilmedi (sahte kartla denendi). Planla fark: ızgara sanal liste yerine
 > `content-visibility` + tembel yükleme kullanır; dosya tarihleri EXIF'teki saate göre klasör başına düzeltilir (exFAT kayması).
 > `planEtkinlik.md`'deki "fotoğraflar diske kopyalanmaz" kararının yerini alır.
 
