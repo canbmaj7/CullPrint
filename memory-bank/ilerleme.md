@@ -84,5 +84,8 @@
 - [x] **Yazıcı değişince kuyruk kendiliğinden geçer (2026-12-26):** `electron/print/cupsReplug.ts`, `tests/cupsReplug.test.mjs`.
       Sahte komutlarla denendi; iki gerçek DS620 arasında geçiş henüz denenmedi.
 
+- [x] **Kablosuz kamera gerçek A7 V ile denendi (2026-12-26):** kare alma çalışıyor; zayıf Wi‑Fi'da yarım kalan JPEG artık listeye
+      girmez (`ftpServer.ts`). Bu düzeltme gerçek kamerayla, yeniden gönderince baskı ise hiç denenmedi (`planKamera.md`).
+
 - [ ] İsteğe bağlı: Fotoğraf üzerine stüdyo logosu / filigran basma seçeneği.
 - [x] Hafif pozlama / kontrast telafisi ayarı → renk ayarı olarak yapıldı (yukarıda).

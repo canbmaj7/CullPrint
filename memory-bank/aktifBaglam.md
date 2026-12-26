@@ -6,6 +6,10 @@ Windows yazdırma arka ucu yazıldı ama gerçek Windows + DS620 ile henüz dene
 run 35460504144'ün `.exe`'siyle (taşınabilir `CullPrint 1.0.0.exe`) test edecek. Sonuçlar gelince önce
 onlara göre düzeltme yapılacak. Uygulama artık yazıcıdan bağımsız sunuluyor (README: "DS620 ile test edildi").
 
+## Son Deneme: Kablosuz kamera, gerçek etkinlik (2026-12-26)
+A7 V kareleri iPhone hotspot'undan geldi, ama kamera uzaklaşınca hız 0,1–1 MB/sn'ye düştü ve bağlantı koptu; etkinlik karttan
+sürdü. Yarım kare hatası düzeltildi. Öneri: 5 GHz seyahat router'ı, küçük JPEG, yalnızca basılacak kareyi göndermek.
+
 ## Son Eklenen: Etkinlik klasörü + Karttan Al (2026-12-26)
 Etkinlik başlayınca klasörü kendiliğinden açılır; SD kart takılınca seçim penceresi (yeni/alınan, saat grupları, büyük
 görünüm) çıkar, seçilenler arka planda klasöre kopyalanır. Karşılama ekranı sadeleşti. Çekim saatinin 3 saat kayık
