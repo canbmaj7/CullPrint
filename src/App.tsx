@@ -60,7 +60,7 @@ export const App: React.FC = () => {
 
   // Etkinlik: 'loading' yalnızca açılışta kayıt okunana dek
   const [appMode, setAppMode] = useState<'loading' | 'welcome' | 'event'>('loading');
-  const [openedEvent, setOpenedEvent] = useState<{ id: string; name: string; isCamera: boolean } | null>(null);
+  const [openedEvent, setOpenedEvent] = useState<{ id: string; name: string; isCamera: boolean; hasOwnDir: boolean } | null>(null);
   // Kablosuz kamera
   const [cameraStatus, setCameraStatus] = useState<CameraStatus | null>(null);
   const [cameraAutoPrint, setCameraAutoPrint] = useState<CameraAutoPrint>('resent');
@@ -1127,7 +1127,7 @@ export const App: React.FC = () => {
       closeOpenedEvent();
       const token = eventTokenRef.current;
       recorder.attach(record);
-      setOpenedEvent({ id: record.id, name: record.name, isCamera: Boolean(record.camera) });
+      setOpenedEvent({ id: record.id, name: record.name, isCamera: Boolean(record.camera), hasOwnDir: Boolean(record.ownDir) });
       setCameraAutoPrint(record.camera?.autoPrint ?? 'resent');
       setFilterMode(record.view.filterMode ?? 'all');
       setWelcomeMessage(null);
@@ -1242,6 +1242,12 @@ export const App: React.FC = () => {
     void runEventAction('Etkinlikler okunamadı', refreshWelcome).then(() => setAppMode('welcome'));
   };
 
+  const handleOpenFolder = async () => {
+    setIsEventMenuOpen(false);
+    const error = await window.electronAPI?.openEventFolder();
+    if (error) setEventInfo(error);
+  };
+
   const handleConfirmEnd = async (endOptions: EventEndOptions) => {
     if (!endDialog || isEnding || activePrintCount > 0) return;
     setIsEnding(true);
@@ -1252,16 +1258,19 @@ export const App: React.FC = () => {
       closeOpenedEvent();
       setEndDialog(null);
       setAppMode('welcome');
-      const cameraNote = ended.camera
-        ? ended.camera.photosDeleted
-          ? ' Kameradan gelen fotoğraflar silindi.'
-          : endOptions.deleteCameraPhotos
-            ? ` Kamera fotoğrafları silinemedi: ${ended.camera.dir}`
-            : ` Kamera fotoğrafları: ${ended.camera.dir}`
-        : '';
+      const isDeleteFailed = Boolean(endOptions.deletePhotos && !ended.photosDeleted);
+      const photosNote = !ended.ownDir
+        ? ''
+        : ended.photosDeleted
+          ? ' Fotoğraflar bilgisayardan silindi.'
+          : isDeleteFailed
+            ? ` Fotoğraflar silinemedi: ${ended.ownDir}`
+            : ended.photoCount > 0
+              ? ` Fotoğraflar: ${ended.ownDir}`
+              : '';
       setWelcomeMessage({
-        kind: ended.camera && endOptions.deleteCameraPhotos && !ended.camera.photosDeleted ? 'error' : 'success',
-        text: `${ended.name} bitti ve geçmişe kaydedildi.${cameraNote}`,
+        kind: isDeleteFailed ? 'error' : 'success',
+        text: `${ended.name} bitti ve geçmişe kaydedildi.${photosNote}`,
       });
       await refreshWelcome();
       if (next) await startEvent(next);
@@ -1409,6 +1418,7 @@ export const App: React.FC = () => {
           eventName={openedEvent?.name ?? ''}
           isEventMenuOpen={isEventMenuOpen}
           onToggleEventMenu={setIsEventMenuOpen}
+          onOpenFolder={() => void handleOpenFolder()}
           onGoWelcome={handleGoWelcome}
           onEndEvent={() => void runEventAction('Etkinlik bitirilemedi', () => requestEndEvent(null))}
           currentFolder={currentFolder}

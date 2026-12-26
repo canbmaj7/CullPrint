@@ -116,8 +116,10 @@ export interface IElectronAPI {
   resumeEvent: () => Promise<EventRecord>;
   // immediate: beklemeden diske yaz (baskı); değilse ~1 sn içinde toplu yazılır
   updateEvent: (id: string, patch: EventPatch, immediate?: boolean) => Promise<void>;
-  // deleteCameraPhotos: kameradan gelen fotoğrafların klasörü silinir
+  // deletePhotos: uygulamanın açtığı etkinlik klasörü silinir
   endEvent: (id: string, options?: EventEndOptions) => Promise<ArchivedEvent>;
+  // Etkinlik klasörünü dosya yöneticisinde açar; hata metni ya da null
+  openEventFolder: () => Promise<string | null>;
   getCameraStatus: () => Promise<CameraStatus>;
   // Yeni şifre kameraya yeniden girilmelidir
   regenerateCameraPassword: () => Promise<CameraStatus>;

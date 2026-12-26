@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarDays,
-  Camera,
   CheckCircle2,
   Download,
   FolderOpen,
@@ -81,7 +80,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const [name, setName] = useState('');
   const [dateText, setDateText] = useState(() => formatIsoDate(toIsoDate(new Date())));
   const [showAllArchive, setShowAllArchive] = useState(false);
-  const [source, setSource] = useState<'folder' | 'camera'>('folder');
+  const [isCameraSource, setIsCameraSource] = useState(false);
+  // Klasör seçilmiş ya da sürüklenmişse o kullanılır; yoksa uygulama etkinlik adıyla klasör açar
+  const source: EventStartInput['source'] = folderPath ? 'folder' : isCameraSource ? 'camera' : 'own';
+  // Süren etkinlik varken form kapalı durur: o anda iş neredeyse hep "Devam Et"tir
+  const [isFormOpen, setIsFormOpen] = useState(false);
   const continueRef = useRef<HTMLButtonElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -90,6 +93,24 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     if (event) continueRef.current?.focus();
     else nameRef.current?.focus();
   }, [event?.id]);
+
+  useEffect(() => {
+    if (folderPath) setIsFormOpen(true);
+  }, [folderPath]);
+  useEffect(() => {
+    if (event && isFormOpen) nameRef.current?.focus();
+  }, [isFormOpen]);
+
+  const switchToOwnFolder = () => {
+    setIsCameraSource(false);
+    onClearFolder();
+  };
+  const switchToCamera = () => {
+    onClearFolder();
+    setIsCameraSource(true);
+  };
+  const root = cameraStatus?.settings.root ?? 'Resimler/CullPrint';
+  const shortRoot = root.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
 
   const isoDate = parseTrDate(dateText, new Date());
   const summary = event ? summarizeJobs(event.jobs) : null;
@@ -165,6 +186,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </section>
           )}
 
+          {event && !isFormOpen ? (
+            <button type="button" className="welcome-new-toggle" onClick={() => setIsFormOpen(true)}>
+              <Plus size={15} />
+              Yeni etkinlik
+            </button>
+          ) : (
           <form className="welcome-card" onSubmit={handleSubmit}>
             <h3>
               <Plus size={15} />
@@ -200,76 +227,57 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </div>
             {!isoDate && <p className="welcome-field-error">Tarihi gün.ay.yıl olarak yazın (ör. 29.11.2026).</p>}
 
-            <div className="welcome-field">
-              <span>Fotoğraflar nereden gelecek?</span>
-              <div className="welcome-source" role="radiogroup">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={source === 'folder'}
-                  className={source === 'folder' ? 'active' : ''}
-                  onClick={() => setSource('folder')}
-                >
-                  <FolderOpen size={15} />
-                  Klasör / SD kart
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={source === 'camera'}
-                  className={source === 'camera' ? 'active' : ''}
-                  onClick={() => setSource('camera')}
-                >
-                  <Camera size={15} />
-                  Kamera (Wi‑Fi)
-                </button>
-              </div>
+            <div className="welcome-target">
+              <FolderOpen size={15} />
+              {source === 'folder' && folderPath ? (
+                <>
+                  <span className="welcome-path" title={folderPath}>
+                    {folderPath}
+                  </span>
+                  <button type="button" className="link-btn" onClick={switchToOwnFolder}>
+                    Yeni klasör aç
+                  </button>
+                </>
+              ) : (
+                <span className="welcome-hint" title={root}>
+                  {source === 'camera' ? 'Kameradan Wi‑Fi ile gelen fotoğraflar' : 'Fotoğraflar'}{' '}
+                  <code>
+                    {shortRoot}/{isoDate ?? '…'} {name.trim() || 'etkinlik adı'}
+                  </code>{' '}
+                  klasöründe toplanır.
+                </span>
+              )}
             </div>
 
-            {source === 'folder' ? (
-            <div className="welcome-field">
-              <span>Fotoğraf klasörü</span>
-              <div className="welcome-folder">
-                <button type="button" className="secondary-btn" onClick={onChooseFolder} disabled={isBusy}>
-                  <FolderOpen size={15} />
-                  <span>{folderPath ? 'Değiştir' : 'Klasör Seç'}</span>
-                </button>
-                {folderPath ? (
+            <div className="welcome-submit">
+              <div className="welcome-links">
+                {source !== 'folder' && (
+                  <button type="button" className="link-btn" onClick={onChooseFolder} disabled={isBusy}>
+                    Var olan bir klasörü kullan
+                  </button>
+                )}
+                {source === 'camera' ? (
                   <>
-                    <span className="welcome-path" title={folderPath}>
-                      {folderPath}
-                    </span>
-                    <button type="button" className="icon-btn" onClick={onClearFolder} title="Klasörü kaldır">
-                      <X size={14} />
+                    <button type="button" className="link-btn" onClick={onOpenCamera}>
+                      Kamera bağlantı bilgileri
+                    </button>
+                    <button type="button" className="link-btn" onClick={switchToOwnFolder}>
+                      Kamerasız devam et
                     </button>
                   </>
                 ) : (
-                  <span className="welcome-hint">
-                    ya da klasörü buraya sürükleyin. Klasöre sonradan düşen fotoğraflar kendiliğinden eklenir.
-                  </span>
+                  <button type="button" className="link-btn" onClick={switchToCamera}>
+                    Kamera (Wi‑Fi) ile
+                  </button>
                 )}
               </div>
-            </div>
-            ) : (
-              <div className="welcome-camera">
-                <p>
-                  Kamera fotoğrafları Wi‑Fi ile gönderir, gelen kare listeye kendiliğinden eklenir. Fotoğraflar{' '}
-                  <code>{cameraStatus?.settings.root ?? 'Resimler/CullPrint'}</code> içinde etkinlik adıyla açılan klasöre iner.
-                </p>
-                <button type="button" className="secondary-btn" onClick={onOpenCamera}>
-                  <Camera size={15} />
-                  <span>Kamera bağlantı bilgileri</span>
-                </button>
-              </div>
-            )}
-
-            <div className="welcome-submit">
               <button type="submit" className={event ? 'secondary-btn' : 'primary-btn large'} disabled={!isoDate || isBusy}>
                 {isBusy && <Loader2 size={15} className="animate-spin" />}
                 <span>Etkinliği Başlat</span>
               </button>
             </div>
           </form>
+          )}
 
           {archive.length > 0 && (
             <section className="welcome-archive" aria-label="Geçmiş etkinlikler">

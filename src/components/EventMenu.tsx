@@ -1,17 +1,18 @@
 import React, { useEffect, useRef } from 'react';
-import { ChevronDown, Flag, Home } from 'lucide-react';
+import { ChevronDown, Flag, FolderOpen, Home } from 'lucide-react';
 
 interface EventMenuProps {
   name: string;
   folderPath: string | null; // izlenen klasör; dar pencerede üst çubukta görünmez, burada görünür
   isOpen: boolean;
   onToggle: (open: boolean) => void;
+  onOpenFolder: () => void;
   onGoWelcome: () => void;
   onEnd: () => void;
 }
 
 /** Üst çubukta etkinlik adı ve menüsü. Açıkken baskı kısayolları çalışmaz (App.tsx). */
-export const EventMenu: React.FC<EventMenuProps> = ({ name, folderPath, isOpen, onToggle, onGoWelcome, onEnd }) => {
+export const EventMenu: React.FC<EventMenuProps> = ({ name, folderPath, isOpen, onToggle, onOpenFolder, onGoWelcome, onEnd }) => {
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -59,6 +60,12 @@ export const EventMenu: React.FC<EventMenuProps> = ({ name, folderPath, isOpen, 
           <div className="event-menu-folder" title={folderPath ?? undefined}>
             {folderPath ?? 'Klasör yok: fotoğrafları pencereye sürükleyin'}
           </div>
+          {folderPath && (
+            <button type="button" role="menuitem" onClick={onOpenFolder}>
+              <FolderOpen size={14} />
+              Klasörü aç
+            </button>
+          )}
           <button type="button" role="menuitem" onClick={onGoWelcome}>
             <Home size={14} />
             Karşılama ekranına dön

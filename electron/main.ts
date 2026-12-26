@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, protocol, nativeImage } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, protocol, nativeImage, shell } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -708,9 +708,9 @@ ipcMain.handle('get-cups-queue', () => printBackend.getQueue());
 // 9. Etkinlikler (electron/events.ts)
 ipcMain.handle('event-get-current', () => eventStore.getCurrent());
 // Etkinlik açılınca kamera kaynağıysa alım başlar; açılamasa da etkinlik açılır (durum arayüzde görünür)
-async function syncCamera(record: { camera?: { dir: string } } | null) {
+async function syncCamera(record: { camera?: { dir: string }; ownDir?: string } | null) {
+  if (record?.ownDir) await fs.promises.mkdir(record.ownDir, { recursive: true }).catch(() => {});
   if (record?.camera) {
-    await fs.promises.mkdir(record.camera.dir, { recursive: true }).catch(() => {});
     await cameraService.start(record.camera.dir);
   } else {
     await cameraService.stop();
@@ -733,6 +733,12 @@ ipcMain.handle('event-end', async (_event, id: string, options: EventEndOptions 
   // Silinecek klasöre yazan sunucu önce kapanır
   await cameraService.stop();
   return eventStore.end(id, options, cameraService.root);
+});
+// Etkinliğin fotoğraf klasörünü dosya yöneticisinde açar
+ipcMain.handle('event-open-folder', async (): Promise<string | null> => {
+  const folder = eventStore.getCurrent().event?.folderPath;
+  if (!folder || (await pathKind(folder)) !== 'dir') return 'Etkinlik klasörü bulunamadı.';
+  return (await shell.openPath(folder)) || null;
 });
 ipcMain.handle('camera-status', () => cameraService.status());
 ipcMain.handle('camera-regenerate-password', () => cameraService.regeneratePassword());

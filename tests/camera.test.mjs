@@ -153,19 +153,19 @@ test('kamera kaynaklı etkinlik: klasör açılır, ayar kalıcı, bitirirken si
   assert.equal(reread.getCurrent().event.camera.autoPrint, 'all');
 
   fs.writeFileSync(path.join(e.camera.dir, 'DSC01.JPG'), 'x');
-  const kept = await store.end(e.id, { deleteCameraPhotos: false }, camRoot);
-  assert.deepEqual(kept.camera, { dir: e.camera.dir, photosDeleted: false });
+  const kept = await store.end(e.id, { deletePhotos: false }, camRoot);
+  assert.deepEqual([kept.ownDir, kept.photosDeleted], [e.camera.dir, false]);
   assert.ok(fs.existsSync(path.join(e.camera.dir, 'DSC01.JPG')));
 
   // Aynı adla ikinci etkinlik ayrı klasör alır, silinince yalnız kendi klasörü gider
   const e2 = await store.start({ name: 'Ayşe & Mehmet: Düğün?', date: '2026-12-21', folderPath: null, source: 'camera' }, camRoot);
   assert.equal(e2.camera.dir, path.join(camRoot, '2026-12-21 Ayşe & Mehmet Düğün (2)'));
   fs.writeFileSync(path.join(e2.camera.dir, 'DSC02.JPG'), 'x');
-  const deleted = await store.end(e2.id, { deleteCameraPhotos: true }, camRoot);
-  assert.deepEqual(deleted.camera, { dir: e2.camera.dir, photosDeleted: true });
+  const deleted = await store.end(e2.id, { deletePhotos: true }, camRoot);
+  assert.deepEqual([deleted.ownDir, deleted.photosDeleted], [e2.camera.dir, true]);
   assert.ok(!fs.existsSync(e2.camera.dir));
   assert.ok(fs.existsSync(path.join(e.camera.dir, 'DSC01.JPG')));
-  assert.equal((await store.listArchive()).find((a) => a.id === e2.id).camera.photosDeleted, true);
+  assert.equal((await store.listArchive()).find((a) => a.id === e2.id).photosDeleted, true);
 });
 
 test('kamera klasörü beklenen yerin dışındaysa silinmez, etkinlik bitmez', async () => {
@@ -180,11 +180,11 @@ test('kamera klasörü beklenen yerin dışındaysa silinmez, etkinlik bitmez', 
   fs.writeFileSync(path.join(precious, 'a.jpg'), 'x');
   await store.close();
   const rec = JSON.parse(fs.readFileSync(path.join(dir, 'current.json'), 'utf8'));
-  rec.camera.dir = precious;
+  rec.ownDir = precious;
   fs.writeFileSync(path.join(dir, 'current.json'), JSON.stringify(rec));
   const s2 = new EventStore(dir, () => {});
   s2.load();
-  await assert.rejects(s2.end(e.id, { deleteCameraPhotos: true }, camRoot), /beklenen yerde değil/);
+  await assert.rejects(s2.end(e.id, { deletePhotos: true }, camRoot), /beklenen yerde değil/);
   assert.ok(fs.existsSync(path.join(precious, 'a.jpg')));
   assert.ok(s2.getCurrent().event);
 });
@@ -197,4 +197,32 @@ test('klasör adı ve yol yardımcıları', () => {
   assert.equal(isInside('/a/b', '/a/b'), false);
   assert.equal(isInside('/a/b', '/a/bc'), false);
   assert.equal(isInside('/a/b', '/a/b/../x'), false);
+});
+
+test('etkinlik klasörü: ada göre açılır, alınanlar kalıcı, boş klasör bitince kalkar', async () => {
+  const eventRoot = path.join(work, 'CullPrint-c');
+  const dir = path.join(work, 'events-c');
+  const store = new EventStore(dir, () => {});
+  store.load();
+  const e = await store.start({ name: 'Nora', date: '2026-12-26', folderPath: null, source: 'own' }, eventRoot);
+  assert.equal(e.ownDir, path.join(eventRoot, '2026-12-26 Nora'));
+  assert.equal(e.folderPath, e.ownDir);
+  assert.equal(e.camera, undefined);
+  store.markImported(e.id, 'DSC01.JPG|10', 'DSC01_2.JPG');
+  await store.close();
+  const again = new EventStore(dir, () => {});
+  again.load();
+  assert.deepEqual(again.getCurrent().event.imported, { 'DSC01.JPG|10': 'DSC01_2.JPG' });
+  assert.equal(again.getCurrent().event.ownDir, e.ownDir);
+  await again.end(e.id, {}, eventRoot);
+  assert.ok(!fs.existsSync(e.ownDir), 'boş klasör kalktı');
+
+  // Var olan klasörle başlayan etkinlikte silme isteği klasöre dokunmaz
+  const mine = path.join(work, 'benim');
+  fs.mkdirSync(mine);
+  fs.writeFileSync(path.join(mine, 'a.jpg'), 'x');
+  const e2 = await again.start({ name: 'Y', date: '2026-12-26', folderPath: mine, source: 'folder' }, eventRoot);
+  assert.equal(e2.ownDir, undefined);
+  await again.end(e2.id, { deletePhotos: true }, eventRoot);
+  assert.ok(fs.existsSync(path.join(mine, 'a.jpg')));
 });

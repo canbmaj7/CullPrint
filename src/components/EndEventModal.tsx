@@ -29,9 +29,7 @@ export const EndEventModal: React.FC<EndEventModalProps> = ({
     return () => dialog?.close();
   }, []);
 
-  // Kameradan gelen fotoğraflar: kullanıcı açıkça seçmeden bitirilmez
-  const [cameraChoice, setCameraChoice] = useState<'keep' | 'delete' | null>(null);
-  const needsCameraChoice = Boolean(event.camera) && cameraChoice === null;
+  const [photoChoice, setPhotoChoice] = useState<'keep' | 'delete'>('keep');
   const summary = summarizeJobs(event.jobs);
   const stats: [string, string | number][] = [
     ['Basılan fotoğraf', summary.photos],
@@ -71,27 +69,27 @@ export const EndEventModal: React.FC<EndEventModalProps> = ({
       ) : (
         <p className="end-event-note">
           Baskı listesi geçmişe kaydedilir. Kadraj ve renk ayarları silinir
-          {event.camera ? '.' : ', fotoğraf dosyalarına dokunulmaz.'}
+          {event.ownDir ? '.' : ', fotoğraf dosyalarına dokunulmaz.'}
         </p>
       )}
-      {event.camera && activeCount === 0 && (
+      {event.ownDir && activeCount === 0 && (
         <fieldset className="end-event-camera">
-          <legend>Kameradan gelen fotoğraflar</legend>
-          <p className="end-event-path" title={event.camera.dir}>
-            {event.camera.dir}
+          <legend>Etkinlik klasöründeki fotoğraflar</legend>
+          <p className="end-event-path" title={event.ownDir}>
+            {event.ownDir}
           </p>
           <label>
-            <input type="radio" name="camera-photos" checked={cameraChoice === 'keep'} onChange={() => setCameraChoice('keep')} />
+            <input type="radio" name="event-photos" checked={photoChoice === 'keep'} onChange={() => setPhotoChoice('keep')} />
             Sakla (klasörde kalır)
           </label>
           <label>
             <input
               type="radio"
-              name="camera-photos"
-              checked={cameraChoice === 'delete'}
-              onChange={() => setCameraChoice('delete')}
+              name="event-photos"
+              checked={photoChoice === 'delete'}
+              onChange={() => setPhotoChoice('delete')}
             />
-            Bilgisayardan sil (kameradaki kartta durur)
+            Bilgisayardan sil (karttaki asıllarına dokunulmaz)
           </label>
         </fieldset>
       )}
@@ -107,9 +105,9 @@ export const EndEventModal: React.FC<EndEventModalProps> = ({
         </button>
         <button
           type="button"
-          className={cameraChoice === 'delete' ? 'primary-btn danger' : 'primary-btn'}
-          onClick={() => onConfirm({ deleteCameraPhotos: cameraChoice === 'delete' })}
-          disabled={isEnding || activeCount > 0 || needsCameraChoice}
+          className={photoChoice === 'delete' ? 'primary-btn danger' : 'primary-btn'}
+          onClick={() => onConfirm({ deletePhotos: Boolean(event.ownDir) && photoChoice === 'delete' })}
+          disabled={isEnding || activeCount > 0}
         >
           {isEnding && <Loader2 size={14} className="animate-spin" />}
           <span>{startsNext ? 'Bitir ve Yenisini Başlat' : 'Bitir ve Kaydet'}</span>

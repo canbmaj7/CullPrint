@@ -2688,13 +2688,6 @@ kbd {
   font-size: 12px;
 }
 
-.welcome-folder {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 38px;
-}
-
 .welcome-hint {
   color: var(--text-secondary);
   font-size: 12px;
@@ -2703,6 +2696,8 @@ kbd {
 
 .welcome-submit {
   display: flex;
+  align-items: center;
+  gap: var(--space-4);
   justify-content: flex-end;
 }
 
@@ -3074,8 +3069,7 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-.camera-note code,
-.welcome-camera code {
+.camera-note code {
   font-family: var(--font-mono);
   font-size: 12px;
 }
@@ -3123,43 +3117,66 @@ kbd {
   line-height: 1.45;
 }
 
-.welcome-source {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-
-.welcome-source button {
+.welcome-new-toggle {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 38px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background-color: var(--bg-app);
+  gap: var(--space-2);
+  padding: var(--space-3) 20px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-xl);
+  background: transparent;
   color: var(--text-secondary);
   font: inherit;
   font-size: var(--text-base);
+  font-weight: var(--weight-medium);
   cursor: pointer;
 }
 
-.welcome-source button.active {
-  border-color: var(--accent-blue);
-  background-color: var(--bg-card);
+.welcome-new-toggle:hover {
+  background-color: var(--bg-panel);
   color: var(--text-primary);
-  font-weight: var(--weight-semibold);
 }
 
-.welcome-camera {
+.welcome-target {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
   color: var(--text-secondary);
-  font-size: var(--text-sm);
-  line-height: 1.5;
+}
+
+.welcome-target > svg {
+  flex-shrink: 0;
+}
+
+.welcome-target code {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
+}
+
+.welcome-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin-right: auto;
+}
+
+.link-btn {
+  flex-shrink: 0;
+  padding: var(--space-1) 0;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  color: var(--text-primary);
 }
 
 .end-event-camera {

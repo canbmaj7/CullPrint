@@ -61,6 +61,10 @@ export interface EventRecord {
   extraFiles: string[]; // sürükle-bırakla eklenen, klasör dışındaki dosyalar
   photoCount: number;
   camera?: EventCamera; // kaynak kablosuz kameraysa
+  /** Uygulamanın bu etkinlik için açtığı klasör (<kök>/<tarih> <ad>). Yalnızca bu klasör bitirirken silinebilir. */
+  ownDir?: string;
+  /** Karttan alınan kareler: karttaki dosyanın photoKey'i → klasördeki adı. Dosya silinse de "alınmıştı" bilgisi kalır. */
+  imported: Record<string, string>;
   photos: Record<string, EventPhotoState>; // anahtar: photoKey
   jobs: EventJob[];
   view: EventView;
@@ -76,7 +80,8 @@ export interface ArchivedEvent {
   folderPath: string | null;
   photoCount: number;
   summary: EventSummary;
-  camera?: { dir: string; photosDeleted: boolean };
+  ownDir?: string; // uygulamanın açtığı fotoğraf klasörü
+  photosDeleted?: boolean; // bitirirken ownDir silindi
 }
 
 export interface EventSummary {
@@ -91,11 +96,12 @@ export interface EventStartInput {
   name: string;
   date: string;
   folderPath: string | null;
-  source?: 'folder' | 'camera'; // kamera: klasör ana süreçte etkinlik adıyla açılır
+  /** 'own' ve 'camera': klasör ana süreçte etkinlik adıyla açılır; 'folder': kullanıcının var olan klasörü (folderPath) */
+  source?: 'own' | 'folder' | 'camera';
 }
 
 export interface EventEndOptions {
-  deleteCameraPhotos?: boolean;
+  deletePhotos?: boolean; // yalnızca ownDir silinir
 }
 
 /** Arayüzün bildirdiği fark; yalnızca gelen alanlar birleştirilir */

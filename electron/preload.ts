@@ -132,6 +132,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updateEvent: (id: string, patch: EventPatch, immediate = false): Promise<void> =>
     ipcRenderer.invoke('event-update', id, patch, immediate),
   endEvent: (id: string, options?: EventEndOptions): Promise<ArchivedEvent> => ipcRenderer.invoke('event-end', id, options),
+  // Hata metni ya da null
+  openEventFolder: (): Promise<string | null> => ipcRenderer.invoke('event-open-folder'),
   getCameraStatus: (): Promise<CameraStatus> => ipcRenderer.invoke('camera-status'),
   regenerateCameraPassword: (): Promise<CameraStatus> => ipcRenderer.invoke('camera-regenerate-password'),
   setCameraPort: (port: number): Promise<CameraStatus> => ipcRenderer.invoke('camera-set-port', port),

@@ -18,6 +18,7 @@ interface HeaderProps {
   eventName: string;
   isEventMenuOpen: boolean;
   onToggleEventMenu: (open: boolean) => void;
+  onOpenFolder: () => void;
   onGoWelcome: () => void;
   onEndEvent: () => void;
   currentFolder: string | null;
@@ -38,6 +39,7 @@ export const Header: React.FC<HeaderProps> = ({
   eventName,
   isEventMenuOpen,
   onToggleEventMenu,
+  onOpenFolder,
   onGoWelcome,
   onEndEvent,
   currentFolder,
@@ -70,6 +72,7 @@ export const Header: React.FC<HeaderProps> = ({
           folderPath={currentFolder}
           isOpen={isEventMenuOpen}
           onToggle={onToggleEventMenu}
+          onOpenFolder={onOpenFolder}
           onGoWelcome={onGoWelcome}
           onEnd={onEndEvent}
         />
