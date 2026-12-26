@@ -15,6 +15,7 @@ import appIcon from '../../build/icon.svg';
 
 interface HeaderProps {
   cameraChip?: React.ReactNode; // kamera kaynaklı etkinlikte durum göstergesi
+  cardButton?: React.ReactNode; // kart takılıyken
   eventName: string;
   isEventMenuOpen: boolean;
   onToggleEventMenu: (open: boolean) => void;
@@ -36,6 +37,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   cameraChip,
+  cardButton,
   eventName,
   isEventMenuOpen,
   onToggleEventMenu,
@@ -87,6 +89,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Sağ: İstatistikler, Filtre, Kuyruk Butonu ve Tema Değiştirici */}
       <div className="header-actions">
         {cameraChip}
+        {cardButton}
         {totalCount > 0 && (
           <div className="filter-group">
             <span className="filter-label">

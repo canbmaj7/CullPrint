@@ -2261,6 +2261,7 @@ kbd {
   font-size: var(--text-base);
 }
 
+.primary-btn.small,
 .secondary-btn.small {
   gap: 6px;
   padding: 4px 10px;
@@ -3265,4 +3266,302 @@ kbd {
   flex-basis: 100%;
   margin-top: 0;
   text-align: right;
+}
+
+.empty-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+/* ==========================================================================
+   Karttan fotoğraf alma penceresi
+   ========================================================================== */
+.card-import-dialog {
+  position: fixed;
+  width: min(1320px, 100vw - 2 * var(--space-5));
+  max-width: none;
+  height: calc(100vh - 2 * var(--space-5));
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  background-color: var(--bg-panel);
+  color: var(--text-primary);
+}
+
+.card-import-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.card-import-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.6);
+}
+
+.card-import-header,
+.card-import-footer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.card-import-header {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.card-import-header h2 {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.card-import-header .filter-group {
+  margin-left: auto;
+}
+
+.card-import-header select {
+  padding: 4px var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.card-import-label {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.card-import-footer {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.card-import-footer > span {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-import-footer > .card-import-error {
+  color: var(--error-red);
+}
+
+.card-import-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--space-4) var(--space-4);
+  overflow-y: auto;
+  scrollbar-color: var(--text-muted) transparent;
+}
+
+.card-import-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 100%;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+}
+
+.card-group-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-3) 0 var(--space-2);
+  background-color: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.card-group-header h3 {
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: var(--space-2);
+}
+
+.card-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-card);
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  /* Yüzlerce karede yalnızca görünenler çizilir */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 168px auto 196px;
+}
+
+.card-tile:hover {
+  background-color: var(--bg-hover);
+}
+
+.card-tile:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.card-tile.selected {
+  border-color: var(--accent-blue);
+}
+
+.card-tile > img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+.card-tile.imported {
+  cursor: default;
+}
+
+.card-tile.imported > img {
+  opacity: 0.4;
+}
+
+.card-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: var(--radius-full);
+  background-color: rgba(0, 0, 0, 0.35);
+  color: #fff;
+}
+
+.card-tile.selected .card-check {
+  background-color: #5457e5;
+}
+
+.card-tile.imported .card-check {
+  display: none;
+}
+
+.card-badges {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  gap: 4px;
+}
+
+.card-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  background-color: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.card-badge.done {
+  background-color: #047857;
+}
+
+.card-badge.removed {
+  background-color: #b45309;
+}
+
+.card-tile-name {
+  display: flex;
+  align-self: stretch;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 5px var(--space-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-tile-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-large {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-app);
+}
+
+.card-large > img {
+  flex: 1;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.card-large-nav {
+  position: absolute;
+  top: calc(50% - 40px);
+  display: flex;
+  padding: var(--space-3) var(--space-2);
+  border: none;
+  border-radius: var(--radius-lg);
+  background-color: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+
+.card-large-nav:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.card-large-nav.prev {
+  left: var(--space-3);
+}
+
+.card-large-nav.next {
+  right: var(--space-3);
+}
+
+.card-large-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-panel);
+  font-size: var(--text-sm);
+}
+
+.card-large-bar > span:first-child {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
 }

@@ -35,7 +35,32 @@ async function loadSharp() {
 
 const thumbJobs = new Map<string, Promise<Buffer>>();
 
-/** Karttaki kare için: gömülü önizlemeden küçültür (tam dosyayı okumadan). Önizleme yoksa null. */
+// Aynı anda en çok bu kadar küçük resim üretilir: sharp, dosya işlemleriyle aynı 4 iş parçacığını kullanır; hepsini
+// doldurursa kart/klasör yoklaması ve dosya okuma bekler. Büyük önizleme (kullanıcının baktığı kare) sıranın önüne geçer.
+const MAX_THUMB_JOBS = 3;
+let activeThumbJobs = 0;
+const waitingThumbs: { isLarge: boolean; start: () => void }[] = [];
+
+async function withThumbSlot<T>(isLarge: boolean, work: () => Promise<T>): Promise<T> {
+  if (activeThumbJobs >= MAX_THUMB_JOBS) {
+    await new Promise<void>((start) => {
+      const firstSmall = waitingThumbs.findIndex((w) => !w.isLarge);
+      if (isLarge && firstSmall !== -1) waitingThumbs.splice(firstSmall, 0, { isLarge, start });
+      else waitingThumbs.push({ isLarge, start });
+    });
+  } else {
+    activeThumbJobs++;
+  }
+  try {
+    return await work();
+  } finally {
+    const next = waitingThumbs.shift();
+    if (next) next.start(); // yer doğrudan sıradakine geçer
+    else activeThumbJobs--;
+  }
+}
+
+/** Karttaki kareler ve alt şerit için: gömülü önizlemeden küçültür (tam dosyayı okumadan). Önizleme yoksa null. */
 async function generateFastThumbnail(filePath: string, size: number, cachePath: string): Promise<Buffer | null> {
   const sharp = await loadSharp();
   const preview = sharp && (await readEmbeddedPreview(filePath).catch(() => null));
@@ -431,7 +456,7 @@ app.whenReady().then(() => {
       }
 
       const size = parseInt(sizeParam || '240', 10) || 240;
-      const isFast = url.searchParams.get('fast') === '1'; // karttan seçim penceresi
+      const isFast = url.searchParams.get('fast') === '1'; // karttan seçim penceresi ve alt şerit
       const stat = await fs.promises.stat(filePath);
 
       const hash = crypto
@@ -455,9 +480,10 @@ app.whenReady().then(() => {
       let pending = thumbJobs.get(cachePath);
       if (!pending) {
         const original = filePath;
-        pending = (isFast ? generateFastThumbnail(original, size, cachePath) : Promise.resolve(null))
-          .then(async (fast) => fast ?? generateThumbnail(await resolveImageSource(original, RAW_CACHE_DIR), size, cachePath))
-          .finally(() => thumbJobs.delete(cachePath));
+        pending = withThumbSlot(size >= 1000, async () => {
+          const fast = isFast ? await generateFastThumbnail(original, size, cachePath) : null;
+          return fast ?? generateThumbnail(await resolveImageSource(original, RAW_CACHE_DIR), size, cachePath);
+        }).finally(() => thumbJobs.delete(cachePath));
         thumbJobs.set(cachePath, pending);
       }
       const buffer = await pending;

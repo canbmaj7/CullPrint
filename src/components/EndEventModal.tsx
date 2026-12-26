@@ -5,6 +5,7 @@ import { formatDuration, summarizeJobs, type EventEndOptions, type EventRecord }
 interface EndEventModalProps {
   event: EventRecord;
   activeCount: number; // iptal süresinde, hazırlanan ya da yazıcı kuyruğundaki baskılar
+  isImporting: boolean; // fotoğraflar hâlâ klasöre kopyalanıyor
   startsNext: boolean; // bitince yeni etkinlik başlayacak
   isEnding: boolean;
   error: string | null;
@@ -16,6 +17,7 @@ interface EndEventModalProps {
 export const EndEventModal: React.FC<EndEventModalProps> = ({
   event,
   activeCount,
+  isImporting,
   startsNext,
   isEnding,
   error,
@@ -59,6 +61,12 @@ export const EndEventModal: React.FC<EndEventModalProps> = ({
           </div>
         ))}
       </dl>
+      {isImporting && (
+        <p className="end-event-blocked" role="alert">
+          <AlertTriangle size={15} />
+          <span>Fotoğraflar hâlâ alınıyor. Bitmesini bekleyin ya da "Kalanları alma" deyin.</span>
+        </p>
+      )}
       {activeCount > 0 ? (
         <p className="end-event-blocked" role="alert">
           <AlertTriangle size={15} />
@@ -107,7 +115,7 @@ export const EndEventModal: React.FC<EndEventModalProps> = ({
           type="button"
           className={photoChoice === 'delete' ? 'primary-btn danger' : 'primary-btn'}
           onClick={() => onConfirm({ deletePhotos: Boolean(event.ownDir) && photoChoice === 'delete' })}
-          disabled={isEnding || activeCount > 0}
+          disabled={isEnding || isImporting || activeCount > 0}
         >
           {isEnding && <Loader2 size={14} className="animate-spin" />}
           <span>{startsNext ? 'Bitir ve Yenisini Başlat' : 'Bitir ve Kaydet'}</span>

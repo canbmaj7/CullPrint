@@ -1,6 +1,7 @@
 # Plan: Etkinlik klasörü + Karttan Al
 
-> **Durum:** PLAN (2026-12-26), kodlanmadı. Kullanıcı düzeni onayladı, kodlama için "başla" bekleniyor.
+> **Durum:** 1–3. adımlar KODLANDI (2026-12-26). 4. adım (gerçek kartla deneme) bekliyor. Planla fark: ızgara sanal liste yerine
+> `content-visibility` + tembel yükleme kullanır; dosya tarihleri EXIF'teki saate göre klasör başına düzeltilir (exFAT kayması).
 > `planEtkinlik.md`'deki "fotoğraflar diske kopyalanmaz" kararının yerini alır.
 
 ## Kullanıcı kararları (2026-12-26)

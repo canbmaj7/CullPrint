@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { UploadCloud } from 'lucide-react';
+import { FolderOpen, MemoryStick, UploadCloud } from 'lucide-react';
 import { PhotoItem, FilterMode, PrinterState, ThemeMode, PrintJob, PrinterCapabilities, PrinterSettings, FitMode } from './types';
 import { createPrintFile } from './utils/rasterizer';
 import { getCropAxis, getFitMode } from './utils/crop';
@@ -20,6 +20,9 @@ import { LoadProgressBar, type LoadProgress } from './components/LoadProgressBar
 import { WelcomeScreen, type WelcomeMessage } from './components/WelcomeScreen';
 import { EndEventModal } from './components/EndEventModal';
 import { EventNotices } from './components/EventNotices';
+import { CardImportModal } from './components/CardImportModal';
+import { CardNotices } from './components/CardNotices';
+import { useCardImport } from './hooks/useCardImport';
 import { useEventRecorder, useEventSync } from './hooks/useEventPersistence';
 import {
   photoKey,
@@ -84,6 +87,15 @@ export const App: React.FC = () => {
   const [endDialog, setEndDialog] = useState<{ event: EventRecord; next: EventStartInput | null } | null>(null);
   const [isEnding, setIsEnding] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
+
+  // SD karttan alma
+  const cardImport = useCardImport({
+    eventId: appMode === 'event' ? (openedEvent?.id ?? null) : null,
+    isReady: isEventReady,
+    isEmpty: photos.length === 0,
+    canAutoOpen: !openedEvent?.isCamera && !missingFolder && !isEventMenuOpen && !endDialog && !isCameraOpen,
+  });
+  const isCardOpen = cardImport.isOpen;
 
   // Tema Yönetimi (Dark / Light / Neutral)
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -465,6 +477,18 @@ export const App: React.FC = () => {
           kind: 'error',
           text: 'Buraya fotoğraf klasörünü bırakın. Tek tek fotoğrafları etkinlik başladıktan sonra ekleyebilirsiniz.',
         });
+      }
+      return;
+    }
+
+    // Etkinliğin kendi klasörü varsa bırakılanlar oraya kopyalanır, indikçe listeye düşer
+    if (openedEvent?.hasOwnDir) {
+      try {
+        if ((await api.importFiles(paths)) === 0) {
+          setEventInfo('Bırakılanlar arasında eklenecek yeni fotoğraf yok (JPG, PNG, WebP, ARW).');
+        }
+      } catch (err) {
+        setEventInfo(`Fotoğraflar eklenemedi: ${errorText(err)}`);
       }
       return;
     }
@@ -917,7 +941,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Karşılama ekranı, etkinlik menüsü ve bitirme penceresi kendi tuşlarını yönetir: Enter/Space baskı başlatmasın
-      if (appMode !== 'event' || isEventMenuOpen || endDialog || isCameraOpen) return;
+      if (appMode !== 'event' || isEventMenuOpen || endDialog || isCameraOpen || isCardOpen) return;
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA') {
         return;
@@ -1045,6 +1069,7 @@ export const App: React.FC = () => {
     isEventMenuOpen,
     endDialog,
     isCameraOpen,
+    isCardOpen,
   ]);
 
   // İstatistikler
@@ -1381,7 +1406,11 @@ export const App: React.FC = () => {
             {appMode === 'event' ? 'Fotoğrafları Buraya Bırakın' : 'Fotoğraf Klasörünü Buraya Bırakın'}
           </span>
           <span className="drag-drop-subtitle">
-            {appMode === 'event' ? 'Fotoğraflar ya da klasörler etkinliğe eklenecek' : 'Yeni etkinliğin klasörü olacak'}
+            {appMode !== 'event'
+              ? 'Yeni etkinliğin klasörü olacak'
+              : openedEvent?.hasOwnDir
+                ? 'Etkinliğin klasörüne kopyalanacak'
+                : 'Fotoğraflar ya da klasörler etkinliğe eklenecek'}
           </span>
         </div>
       )}
@@ -1415,6 +1444,15 @@ export const App: React.FC = () => {
               <CameraStatusChip status={cameraStatus} onClick={() => setIsCameraOpen(true)} />
             ) : undefined
           }
+          cardButton={
+            cardImport.card && openedEvent ? (
+              <button type="button" className="queue-trigger-btn" onClick={cardImport.open} title={`Karttan fotoğraf seç (${cardImport.card.label})`}>
+                <MemoryStick size={15} />
+                <span>Karttan Al</span>
+                {cardImport.newCount > 0 && <span className="queue-badge" title="Alınmamış kareler">{cardImport.newCount}</span>}
+              </button>
+            ) : undefined
+          }
           eventName={openedEvent?.name ?? ''}
           isEventMenuOpen={isEventMenuOpen}
           onToggleEventMenu={setIsEventMenuOpen}
@@ -1446,6 +1484,15 @@ export const App: React.FC = () => {
           onDismissInfo={() => setEventInfo(null)}
         />
 
+        <CardNotices
+          newCount={cardImport.noticeCount}
+          onOpen={cardImport.open}
+          onDismiss={cardImport.dismissNotice}
+          status={cardImport.status}
+          onCancelImport={() => void window.electronAPI?.cancelImport()}
+          onDismissError={() => void window.electronAPI?.dismissImportError()}
+        />
+
         {/* Ana Gövde (Orta Kadraj + Sağ Yazıcı Paneli) */}
         <div className="app-main-layout">
           <main className="stage-area">
@@ -1457,6 +1504,24 @@ export const App: React.FC = () => {
               onAdjustCrop={handleAdjustCrop}
               onResetCrop={handleResetCrop}
               onToggleFit={handleToggleFit}
+              emptyActions={
+                photos.length === 0 && currentFolder ? (
+                  <>
+                    {cardImport.card ? (
+                      <button type="button" className="primary-btn large" onClick={cardImport.open}>
+                        <MemoryStick size={16} />
+                        <span>Karttan Al</span>
+                      </button>
+                    ) : (
+                      <span className="empty-desc">SD kartı takın, fotoğraf seçme penceresi açılır.</span>
+                    )}
+                    <button type="button" className="secondary-btn" onClick={() => void handleOpenFolder()}>
+                      <FolderOpen size={15} />
+                      <span>Klasörü Aç</span>
+                    </button>
+                  </>
+                ) : undefined
+              }
             />
           </main>
 
@@ -1537,8 +1602,25 @@ export const App: React.FC = () => {
         />
       )}
 
+      {isCardOpen && cardImport.card && (
+        <CardImportModal
+          key={cardImport.card.root}
+          cards={cardImport.cards}
+          card={cardImport.card}
+          onChangeCard={cardImport.changeCard}
+          photos={cardImport.photos}
+          error={cardImport.error}
+          selection={cardImport.selection}
+          onChangeSelection={cardImport.setSelection}
+          getPrintCount={(file) => getPhotoState(file).printCount ?? 0}
+          onImport={cardImport.importSelected}
+          onClose={cardImport.close}
+        />
+      )}
+
       {endDialog && (
         <EndEventModal
+          isImporting={cardImport.status.active && !cardImport.status.waitingForCard}
           event={endDialog.event}
           activeCount={activePrintCount}
           startsNext={endDialog.next !== null}

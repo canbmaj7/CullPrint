@@ -6,6 +6,12 @@ Windows yazdırma arka ucu yazıldı ama gerçek Windows + DS620 ile henüz dene
 run 35460504144'ün `.exe`'siyle (taşınabilir `CullPrint 1.0.0.exe`) test edecek. Sonuçlar gelince önce
 onlara göre düzeltme yapılacak. Uygulama artık yazıcıdan bağımsız sunuluyor (README: "DS620 ile test edildi").
 
+## Son Eklenen: Etkinlik klasörü + Karttan Al (2026-12-26)
+Etkinlik başlayınca klasörü kendiliğinden açılır; SD kart takılınca seçim penceresi (yeni/alınan, saat grupları, büyük
+görünüm) çıkar, seçilenler arka planda klasöre kopyalanır. Karşılama ekranı sadeleşti. Çekim saatinin 3 saat kayık
+görünmesi de düzeltildi. Sahte kartla uçtan uca denendi; **gerçek kartla (hız, kendiliğinden bağlama) denenmedi**.
+Ayrıntı: `planKarttanAl.md`.
+
 ## Son Düzeltme: "Yazıcı bulunamadı" (2026-12-26, canlı etkinlikte bulundu)
 Yazıcı bağlıyken bile baskı "printer or class does not exist" ile düşüyordu. Neden: sürücünün durum satırına filtrenin
 `DEBUG:` metni karışıyor, CUPS geçersiz `marker-types` yüzünden yazıcı listesini hiç veremiyor. Çözüm:

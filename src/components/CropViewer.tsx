@@ -19,6 +19,7 @@ interface CropViewerProps {
   onAdjustCrop: (deltaX: number, deltaY: number) => void;
   onResetCrop: () => void;
   onToggleFit: () => void;
+  emptyActions?: React.ReactNode; // etkinlikte hiç fotoğraf yokken gösterilen düğmeler
 }
 
 export const CropViewer: React.FC<CropViewerProps> = ({
@@ -29,6 +30,7 @@ export const CropViewer: React.FC<CropViewerProps> = ({
   onAdjustCrop,
   onResetCrop,
   onToggleFit,
+  emptyActions,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -50,6 +52,7 @@ export const CropViewer: React.FC<CropViewerProps> = ({
         <div className="empty-message">
           <p className="empty-title">Henüz fotoğraf yok</p>
           <p className="empty-desc">Klasöre düşen fotoğraflar burada görünür. Fotoğrafları ya da bir klasörü pencereye de sürükleyebilirsiniz.</p>
+          {emptyActions && <div className="empty-actions">{emptyActions}</div>}
         </div>
       </div>
     );
