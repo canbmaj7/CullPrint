@@ -16,7 +16,7 @@ console.warn = () => {};
 console.error = () => {};
 
 before(async () => {
-  for (const [entry, out] of [['electron/camera/service.ts', 'service.mjs'], ['electron/events.ts', 'events.mjs']]) {
+  for (const [entry, out] of [['electron/camera/service.ts', 'service.mjs'], ['electron/camera/ftpServer.ts', 'ftp.mjs'], ['electron/events.ts', 'events.mjs']]) {
     await build({ entryPoints: [path.join(root, entry)], bundle: true, platform: 'node', format: 'esm', outfile: path.join(work, out), logLevel: 'warning' });
   }
   ({ CameraService, generatePassword } = await import(path.join(work, 'service.mjs')));
@@ -63,7 +63,7 @@ test('kameradan gelen kare, bağlantı durumu, yanlış şifre ve reddedilen dos
   assert.equal(st.dir, dir);
   const { user, password } = st.settings;
   const jpg = path.join(work, 'DSC01.JPG');
-  fs.writeFileSync(jpg, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(50_000, 7)]));
+  fs.writeFileSync(jpg, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(50_000, 7), Buffer.from([0xff, 0xd9])]));
 
   assert.equal((await curl(['-u', `${user}:yanlis`, '-T', jpg, `ftp://127.0.0.1:${port}/`])).code, 67);
   assert.ok(await waitFor(() => service.status().authFailedAt !== null));
@@ -104,6 +104,63 @@ test('kameradan gelen kare, bağlantı durumu, yanlış şifre ve reddedilen dos
   assert.notEqual((await curl(['-u', `${user}:x`, `ftp://127.0.0.1:${port}/`])).code, 0);
 });
 
+test('kopan aktarım: yarım JPEG listeye girmez, takılan bağlantı bırakılır, yeniden gönderilen kare tam iner', async () => {
+  const { CameraFtpServer } = await import(path.join(work, 'ftp.mjs'));
+  const dir = path.join(work, 'kopma');
+  const port = await freePort();
+  const pasv = await freePort();
+  const files = [];
+  const rejected = [];
+  const server = new CameraFtpServer({
+    port, user: 'u', password: 'p', incomingDir: dir, passivePorts: [pasv, pasv + 5], allowedExtensions: new Set(['.jpg', '.arw']), dataStallMs: 300,
+    onFile: (f) => files.push(f),
+    onActivity: (a) => a.type === 'rejected' && rejected.push(a.reason),
+  });
+  await server.start();
+  const full = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300_000, 7), Buffer.from([0xff, 0xd9])]);
+  // Kamera gibi elle konuşan istemci: bağlantıyı istediğimiz anda bırakabilmek için
+  const open = async (name) => {
+    const ctl = net.connect(port, '127.0.0.1');
+    let log = '';
+    ctl.on('data', (d) => (log += d)).on('error', () => {});
+    const say = async (cmd, code) => { log = ''; ctl.write(`${cmd}\r\n`); assert.ok(await waitFor(() => log.includes(`${code} `)), `${cmd}: ${log}`); return log; };
+    await waitFor(() => log.includes('220 '));
+    await say('USER u', 331);
+    await say('PASS p', 230);
+    const data = net.connect(Number(/\|(\d+)\|/.exec(await say('EPSV', 229))[1]), '127.0.0.1');
+    data.on('error', () => {});
+    await say(`STOR ${name}`, 150);
+    return { ctl, data, log: () => log };
+  };
+  try {
+    // Düzgün kapanan ama yarım veri
+    const cut = await open('DSC1.JPG');
+    cut.data.end(full.subarray(0, 200_000));
+    assert.ok(await waitFor(() => cut.log().includes('426 ')));
+    assert.equal(files.length, 0);
+    assert.ok(!fs.existsSync(path.join(dir, 'DSC1.JPG')));
+    assert.deepEqual(rejected, ['incomplete:DSC1.JPG']);
+    cut.ctl.destroy();
+
+    // Veri akmadan asılı kalan bağlantı kapanır
+    const stuck = await open('DSC2.JPG');
+    stuck.data.write(full.subarray(0, 1000));
+    assert.ok(await waitFor(() => stuck.ctl.destroyed || stuck.ctl.readableEnded));
+
+    // Eskisi asılıyken aynı kare yeniden gelir: eski bağlantı bırakılır, tek ve tam dosya kalır
+    const old = await open('DSC1.JPG');
+    old.data.write(full.subarray(0, 150_000));
+    const again = await open('DSC1.JPG');
+    again.data.end(full);
+    assert.ok(await waitFor(() => files.length === 1));
+    assert.ok(fs.readFileSync(path.join(dir, 'DSC1.JPG')).equals(full));
+    assert.deepEqual(fs.readdirSync(dir).filter((n) => !n.startsWith('.')), ['DSC1.JPG']);
+    again.ctl.destroy();
+  } finally {
+    await server.stop();
+  }
+});
+
 test('port doluysa anlaşılır hata, sonra düzelir', async () => {
   const { service, port } = await makeService();
   const blocker = net.createServer();
@@ -132,7 +189,7 @@ test('port değiştirme: doğrulanır, sunucu yeni portta açılır, ayar kalıc
   assert.equal(st.settings.port, port);
   assert.equal(JSON.parse(fs.readFileSync(settingsPath, 'utf8')).port, port);
   const jpg = path.join(work, 'P.JPG');
-  fs.writeFileSync(jpg, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
+  fs.writeFileSync(jpg, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]));
   assert.equal((await curl(['-u', `${st.settings.user}:${st.settings.password}`, '-T', jpg, `ftp://127.0.0.1:${port}/`])).code, 0);
   await service.stop();
 });

@@ -120,6 +120,7 @@ export class CameraService {
       onFile: (file) => {
         this.lastFileAt = Date.now();
         this.lastClient = file.remoteAddress;
+        if (this.lastRejected?.reason === 'incomplete' && this.lastRejected.name === file.name) this.lastRejected = null;
         if (!file.resent) this.receivedCount++;
         this.handlers.onFile(file);
         this.emit();
@@ -199,9 +200,9 @@ export class CameraService {
       if (!activity.ok) console.warn('Kamera girişi reddedildi (yanlış kullanıcı/şifre):', remoteAddress);
       this.emit();
     } else if (activity.type === 'rejected') {
-      const match = /^(file-type|too-large):(.*)$/.exec(activity.reason);
+      const match = /^(file-type|too-large|incomplete):(.*)$/.exec(activity.reason);
       if (match) {
-        this.lastRejected = { name: match[2], reason: match[1] === 'too-large' ? 'size' : 'type', at: Date.now() };
+        this.lastRejected = { name: match[2], reason: match[1] === 'too-large' ? 'size' : match[1] === 'incomplete' ? 'incomplete' : 'type', at: Date.now() };
         this.emit();
       }
     }

@@ -33,7 +33,7 @@ after(async () => { await server.stop(); fs.rmSync(work, { recursive: true, forc
 
 const photo = (name, bytes = 300_000, seed = name) => {
   const p = path.join(work, name);
-  fs.writeFileSync(p, Buffer.concat([Buffer.from([0xff, 0xd8]), crypto.createHash('sha512').update(seed).digest(), crypto.randomBytes(bytes)]));
+  fs.writeFileSync(p, Buffer.concat([Buffer.from([0xff, 0xd8]), crypto.createHash('sha512').update(seed).digest(), crypto.randomBytes(bytes), Buffer.from([0xff, 0xd9])]));
   return p;
 };
 const curl = (args) => new Promise((resolve) => execFile('curl', ['-sS', '--max-time', '15', ...args], (err, stdout, stderr) => resolve({ code: err?.code ?? 0, stdout, stderr })));

@@ -24,6 +24,8 @@ export interface FtpServerOptions {
   allowedExtensions: Set<string>;
   maxFileBytes?: number;
   maxConnections?: number;
+  /** Veri bu kadar süre akmazsa bağlantı kopmuş sayılır */
+  dataStallMs?: number;
   onFile: (file: ReceivedFile) => void;
   /** Bağlantı, giriş, hata gibi olaylar (durum göstergesi ve tanı için) */
   onActivity?: (activity: FtpActivity) => void;
@@ -47,6 +49,8 @@ export type FtpActivity =
 const DEFAULT_MAX_FILE_BYTES = 300 * 1024 * 1024;
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 const PASSIVE_ACCEPT_TIMEOUT_MS = 30 * 1000;
+const DATA_STALL_TIMEOUT_MS = 30 * 1000;
+const JPEG_TAIL_BYTES = 64 * 1024;
 const MAX_LOGIN_ATTEMPTS = 3;
 
 /** Kameraya girilecek adresler: Wi‑Fi, hotspot vb. tüm IPv4 arayüzleri */
@@ -80,6 +84,22 @@ async function hashFile(filePath: string): Promise<string> {
   return hash.digest('hex');
 }
 
+/**
+ * JPEG sonuna kadar geldi mi. Wi‑Fi zayıflayınca kamera veri bağlantısını hatasız da kapatabiliyor, FTP bunu
+ * "tamamlandı"dan ayırt edemez. Sıkıştırılmış veride FF D9 geçemez: kuyrukta yoksa dosya yarımdır.
+ */
+async function isCompleteJpeg(filePath: string): Promise<boolean> {
+  const file = await fs.promises.open(filePath, 'r');
+  try {
+    const { size } = await file.stat();
+    const tail = Buffer.alloc(Math.min(size, JPEG_TAIL_BYTES));
+    await file.read(tail, 0, tail.length, size - tail.length);
+    return tail.includes(Buffer.from([0xff, 0xd9]));
+  } finally {
+    await file.close();
+  }
+}
+
 const normalizeAddress = (address: string | undefined) => (address ?? '').replace(/^::ffff:/, '');
 
 export class CameraFtpServer {
@@ -88,6 +108,8 @@ export class CameraFtpServer {
   private usedPassivePorts = new Set<number>();
   /** Aynı ada eşzamanlı iki yüklemenin birbirini ezmemesi için dosya adı başına sıra */
   private finalizeChain = new Map<string, Promise<unknown>>();
+  /** @internal Süren yüklemeler (ad → iptal): kamera kopup aynı kareyi yeniden gönderince eskisi bırakılır */
+  readonly activeUploads = new Map<string, { abort: () => void; finished: Promise<void> }>();
 
   constructor(readonly options: FtpServerOptions) {}
 
@@ -131,7 +153,7 @@ export class CameraFtpServer {
 
   private accept(socket: net.Socket) {
     const remoteAddress = normalizeAddress(socket.remoteAddress);
-    if (this.sessions.size >= (this.options.maxConnections ?? 4)) {
+    if (this.sessions.size >= (this.options.maxConnections ?? 8)) {
       socket.end('421 Too many connections\r\n');
       this.options.onActivity?.({ type: 'rejected', remoteAddress, reason: 'too-many-connections' });
       return;
@@ -215,6 +237,7 @@ class FtpSession {
   private renameFrom: string | null = null;
   private busy: Promise<void> = Promise.resolve();
   private closed = false;
+  private transfer: net.Socket | null = null; // süren veri bağlantısı
 
   constructor(
     private readonly server: CameraFtpServer,
@@ -231,6 +254,7 @@ class FtpSession {
 
   destroy() {
     this.cleanup();
+    this.transfer?.destroy();
     this.socket.destroy();
   }
 
@@ -238,6 +262,7 @@ class FtpSession {
     if (this.closed) return;
     this.closed = true;
     this.closeData();
+    // Veri bağlantısı kontrol bağlantısı düşse de bitebilir; yalnızca takılı kalan kesilir (DATA_STALL)
   }
 
   private get opts() {
@@ -462,7 +487,26 @@ class FtpSession {
     return path.join(this.opts.incomingDir, `.${name}.part`);
   }
 
+  /** Aynı adın yüklemeleri tek geçici dosyayı paylaşır: yenisi başlamadan eskisi (kopmuş bağlantı) bitirilir */
   private async store(rawName: string, append: boolean) {
+    const key = (safeFileName(rawName) ?? '').toLowerCase();
+    const uploads = this.server.activeUploads;
+    for (let old = uploads.get(key); old; old = uploads.get(key)) {
+      old.abort();
+      await old.finished;
+    }
+    let release = () => {};
+    const entry = { abort: () => this.destroy(), finished: new Promise<void>((resolve) => (release = resolve)) };
+    uploads.set(key, entry);
+    try {
+      await this.receive(rawName, append);
+    } finally {
+      uploads.delete(key);
+      release();
+    }
+  }
+
+  private async receive(rawName: string, append: boolean) {
     const offset = this.restOffset;
     this.restOffset = 0;
     const name = safeFileName(rawName);
@@ -494,6 +538,9 @@ class FtpSession {
     const file = fs.createWriteStream(partPath, { flags: start > 0 ? 'r+' : 'w', start });
     let received = start;
     let tooLarge = false;
+    let ended = false;
+    let stalled = false;
+    this.transfer = socket;
     const ok = await new Promise<boolean>((resolve) => {
       let settled = false;
       const done = (value: boolean) => {
@@ -516,31 +563,40 @@ class FtpSession {
         }
       });
       // Gönderen veri bağlantısını düzgün kapatınca dosya tamamdır; hata/kopma = yarım
-      socket.once('end', () => file.end(() => done(true)));
-      socket.once('error', () => {
-        file.end();
-        done(false);
+      socket.once('end', () => {
+        ended = true;
+        file.end(() => done(true));
       });
-      socket.once('close', (hadError) => {
-        if (hadError) {
-          file.end();
-          done(false);
-        }
+      socket.setTimeout(this.opts.dataStallMs ?? DATA_STALL_TIMEOUT_MS, () => {
+        if (ended || socket.isPaused()) return; // paused: bekleyen kamera değil, disk
+        stalled = true;
+        socket.destroy();
+      });
+      socket.on('error', () => {}); // ardından 'close' gelir
+      socket.once('close', () => {
+        if (ended) return;
+        file.end(() => done(false));
       });
       file.once('error', () => {
         socket.destroy();
         done(false);
       });
     });
+    this.transfer = null;
+    // ARW için ucuz bir bütünlük işareti yok; orada yalnızca kopma algılanır
+    const isCut = ok && (ext === '.jpg' || ext === '.jpeg') && !(await isCompleteJpeg(partPath));
 
-    if (!ok) {
+    if (!ok || isCut) {
       if (tooLarge) {
         await fs.promises.rm(partPath, { force: true });
         this.opts.onActivity?.({ type: 'rejected', remoteAddress: this.remoteAddress, reason: `too-large:${name}` });
         return this.reply(552, 'File too large');
       }
       // Yarım dosya kalır: kamera yeniden bağlanınca REST/APPE ile devam edebilir
-      return this.reply(426, 'Transfer aborted');
+      this.opts.onActivity?.({ type: 'rejected', remoteAddress: this.remoteAddress, reason: `incomplete:${name}` });
+      await this.reply(426, 'Transfer aborted');
+      if (stalled) this.destroy(); // kamera ağdan düştü: "bağlı" görünmesin, yeniden bağlanınca yer kaplamasın
+      return;
     }
 
     try {

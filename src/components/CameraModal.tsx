@@ -140,7 +140,9 @@ export const CameraModal: React.FC<CameraModalProps> = ({
             {status.lastRejected.name}{' '}
             {status.lastRejected.reason === 'type'
               ? 'alınmadı: yalnızca JPEG ve ARW desteklenir (HEIF ve video gönderme).'
-              : 'alınmadı: dosya çok büyük.'}
+              : status.lastRejected.reason === 'incomplete'
+                ? 'yarım geldi, listeye eklenmedi: bağlantı zayıf. Kamera yeniden gönderir; gelmezse kareyi elle gönder.'
+                : 'alınmadı: dosya çok büyük.'}
           </p>
         )}
 

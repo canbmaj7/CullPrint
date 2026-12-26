@@ -136,3 +136,6 @@ Sunucu tüm ağ arayüzlerinde dinler; bağlantı kartı her arayüzün IP'sini 
 - 2 JPEG sağlam geldi: 20,3 MB aktarımı 5,5 sn, 17,8 MB aktarımı 9,6 sn (çekimden listeye ~8 ve ~12 sn, kamera saatine göre).
 - Linux'ta ufw açıksa izin gerekir: `sudo ufw allow in on wlan0 to any port 2121 proto tcp` ve `50000:50010`.
 - Denenmedi: aynı kareyi yeniden gönderince baskı, Wi‑Fi kopması, seri çekim, ARW, 5 GHz, bilgisayar hotspot'u (ufw'de ayrıca 67/udp gerekir), Windows.
+- **Zayıf Wi‑Fi'da görülen (18:43–18:46):** kamera ağdan düşerken veri bağlantısını hatasız kapattı; 1–2,7 MB'lık yarım JPEG'ler "tamam" sayıldı.
+  Düzeltme (`ftpServer.ts`): JPEG sonunda `FF D9` yoksa 426 ve listeye girmez; 30 sn veri akmazsa bağlantı bırakılır; aynı ad
+  yeniden gelirse eski yükleme iptal edilir. ARW'de yarım dosya denetimi yok. Gerçek kamerayla yeniden denenmeli.

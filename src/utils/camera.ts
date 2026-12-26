@@ -27,7 +27,7 @@ export interface CameraStatus {
   /** Son yanlış kullanıcı/şifre denemesi (kameraya bilgiler yanlış girilmiş) */
   authFailedAt: number | null;
   /** Son reddedilen dosya (ör. HEIF ya da video) */
-  lastRejected: { name: string; reason: 'type' | 'size'; at: number } | null;
+  lastRejected: { name: string; reason: 'type' | 'size' | 'incomplete'; at: number } | null;
   addresses: CameraAddress[];
   settings: CameraSettings;
 }
